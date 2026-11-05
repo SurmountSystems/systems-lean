@@ -1,0 +1,1 @@
+def lockfreeCell : Nat := 0

@@ -1,0 +1,1 @@
+theorem sameSides : a = a := rfl

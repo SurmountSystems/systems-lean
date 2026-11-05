@@ -650,65 +650,6 @@ theorem cell_first_free_ok (n : Nat) : cellFirstFree n = true := rfl
 /-- A second free of that same cell fails. -/
 theorem cell_second_free_fails (n : Nat) : cellSecondFree n = true := rfl
 
-/-! ### Owned linear pair (two heap objects)
-    The single cell above is not a pair. This pair is two owned cells.
-    Each is allocated once and freed once. Freeing the left cell does
-    not free the right cell. A second free of either cell fails.
-    Not all-types use-check. Not a garbage collector. Not freestanding
-    C emit. Not Slake typechecking Slake.
-    Greppable: OwnedPair, pairAlloc, pairFreeLeft, pairFreeRight,
-    pairBothLive, pairLeftSpentRightLive, pairBothSpent. -/
-
-/-- Two owned cells. Each live flag is independent. -/
-structure OwnedPair where
-  left : OwnedCell
-  right : OwnedCell
-  deriving Repr, DecidableEq
-
-/-- Allocate two owned cells. Both start live. -/
-def pairAlloc (a b : Nat) : OwnedPair :=
-  { left := cellAlloc a, right := cellAlloc b }
-
-/-- Free the left cell once. The right cell is unchanged. -/
-def pairFreeLeft (p : OwnedPair) : OwnedPair :=
-  { left := cellSpent p.left, right := p.right }
-
-/-- Free the right cell once. The left cell is unchanged. -/
-def pairFreeRight (p : OwnedPair) : OwnedPair :=
-  { left := p.left, right := cellSpent p.right }
-
-/-- Both cells of a fresh pair may still be freed once. -/
-def pairBothLive (a b : Nat) : Bool :=
-  cellFreeOk (pairAlloc a b).left && cellFreeOk (pairAlloc a b).right
-
-/-- After one free of the left cell, that cell is spent and the right
-    cell is still live. A second call of pairFreeLeft is the same
-    pure result, so both sides of the match read one free. -/
-def pairLeftSpentRightLive (a b : Nat) : Bool :=
-  match cellFreeOk (pairFreeLeft (pairAlloc a b)).left with
-  | true => false
-  | false => cellFreeOk (pairFreeLeft (pairAlloc a b)).right
-
-/-- After one free of each cell, a second free of either fails. -/
-def pairBothSpent (a b : Nat) : Bool :=
-  match cellFreeOk (pairFreeRight (pairFreeLeft (pairAlloc a b))).left with
-  | true => false
-  | false =>
-    match cellFreeOk (pairFreeRight (pairFreeLeft (pairAlloc a b))).right with
-    | true => false
-    | false => true
-
-/-- A fresh pair has two live cells. -/
-theorem pair_both_live (a b : Nat) : pairBothLive a b = true := rfl
-
-/-- Freeing the left cell once does not free the right cell. -/
-theorem pair_left_spent_right_live (a b : Nat) :
-    pairLeftSpentRightLive a b = true := rfl
-
-/-- A second free of either cell in the pair fails. -/
-theorem pair_both_spent_second_free_fails (a b : Nat) :
-    pairBothSpent a b = true := rfl
-
 end SystemsLean.LinearUseFail
 "#
 

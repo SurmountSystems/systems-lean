@@ -1,0 +1,2 @@
+theorem usesBy : True := by
+  trivial

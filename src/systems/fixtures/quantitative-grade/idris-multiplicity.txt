@@ -1,0 +1,6 @@
+case idrisMultiplicity
+binder 0 a : A
+binder 1 b : B
+binder omega c : C
+result C
+body c

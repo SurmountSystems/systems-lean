@@ -1,0 +1,4 @@
+case mult1AtMostOnce
+binder 1 x : A
+result Unit
+body unit

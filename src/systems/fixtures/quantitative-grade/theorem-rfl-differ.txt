@@ -1,0 +1,1 @@
+theorem differSides : a = b := rfl

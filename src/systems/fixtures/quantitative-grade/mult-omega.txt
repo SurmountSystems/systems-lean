@@ -1,0 +1,4 @@
+case multOmega
+binder omega x : A
+result A
+body x

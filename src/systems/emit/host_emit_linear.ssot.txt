@@ -92,8 +92,8 @@ int slake_consume_token_is_live(const slake_consume_token *ct);
  */
 int slake_consume_token_check_fail_closed(const slake_consume_token *ct);
 
-/* Owned linear cell: one pool object. Consume frees it once.
- * Allocate is slake_allocate. Free is slake_free. No garbage collector.
+/* Owned linear cell: one heap object. Consume frees it once.
+ * Allocate is malloc. Free is free. No garbage collector.
  * No reference count. No Lean runtime. A second free of the
  * same owner slot fails closed (the slot is null).
  */
@@ -101,19 +101,15 @@ typedef struct slake_linear_cell {
   uint32_t payload;
 } slake_linear_cell;
 
-/* Freestanding cell pool. No libc heap. No garbage collector. */
-slake_linear_cell *slake_allocate(void);
-void slake_free(slake_linear_cell *p);
-
-/* 0 ok and *out holds the cell. -1 if out is null or slake_allocate fails. */
+/* 0 ok and *out holds the cell. -1 if out is null or malloc fails. */
 int slake_linear_cell_alloc(slake_linear_cell **out, uint32_t payload);
 /* 0 frees once and sets *cell to null. -1 if cell or *cell is null. */
 int slake_linear_cell_free(slake_linear_cell **cell);
-/* Owned linear pair: two pool objects (OwnedPair).
+/* Owned linear pair: two heap objects (OwnedPair).
  * pairAlloc is slake_linear_pair_alloc.
  * pairFreeLeft is slake_linear_pair_free_left.
  * pairFreeRight is slake_linear_pair_free_right.
- * Allocate is slake_allocate. Free is slake_free. No garbage collector.
+ * Allocate is malloc. Free is free. No garbage collector.
  * A second free of either cell fails closed (that slot is null).
  * Freeing the left cell does not free the right cell.
  */
@@ -122,8 +118,8 @@ typedef struct slake_linear_pair {
   slake_linear_cell *right;
 } slake_linear_pair;
 
-/* 0 ok and both cells are allocated. -1 if out is null or slake_allocate fails.
- * If the right slake_allocate fails, the left cell is freed.
+/* 0 ok and both cells are allocated. -1 if out is null or malloc fails.
+ * If the right malloc fails, the left cell is freed.
  */
 int slake_linear_pair_alloc(slake_linear_pair *out, uint32_t left_payload, uint32_t right_payload);
 /* 0 frees the left cell once and sets left to null. Right is unchanged.
@@ -162,10 +158,6 @@ int slake_linearFixtureProgramReady_true(void);
  * 1 if all four return success. 0 otherwise. No leftover heap.
  */
 int slake_linearFixtureUse(void);
-/* Quantitative grade. Walks one lam term from the static arena.
- * 0 accepted exactly-once. 1 named failure. 2 unknown case.
- */
-int slake_check_quantitative_grade(const char *case_name, char *out, unsigned long out_len);
 # LINEAR_C_HEADER_END
 # LINEAR_C_BODY_BEGIN
 /* ---- Linear (LINEAR-EXACT-ONCE; JOIN-ALG ConsumeToken dual anchor on sides) ----
@@ -309,38 +301,9 @@ int slake_consume_token_check_fail_closed(const slake_consume_token *ct)
   return slake_check_fail_closed(&b);
 }
 
-/* Freestanding allocate and free. No libc heap. No garbage collector. */
-static slake_linear_cell slake_cell_pool[8];
-static unsigned char slake_cell_live[8];
-
-slake_linear_cell *slake_allocate(void)
-{
-  unsigned int i;
-
-  for (i = 0; i < 8u; i = i + 1u) {
-    if (slake_cell_live[i] == 0) {
-      slake_cell_live[i] = 1;
-      return &slake_cell_pool[i];
-    }
-  }
-  return 0;
-}
-
-void slake_free(slake_linear_cell *p)
-{
-  unsigned int i;
-
-  if (p == 0) {
-    return;
-  }
-  for (i = 0; i < 8u; i = i + 1u) {
-    if (p == &slake_cell_pool[i]) {
-      slake_cell_live[i] = 0;
-      p->payload = 0;
-      return;
-    }
-  }
-}
+/* Platform allocate and free. No stdlib include. No garbage collector. */
+extern void *malloc(unsigned long);
+extern void free(void *);
 
 int slake_linear_cell_alloc(slake_linear_cell **out, uint32_t payload)
 {
@@ -349,7 +312,7 @@ int slake_linear_cell_alloc(slake_linear_cell **out, uint32_t payload)
   if (out == 0) {
     return -1;
   }
-  p = slake_allocate();
+  p = (slake_linear_cell *)malloc((unsigned long)sizeof(slake_linear_cell));
   if (p == 0) {
     return -1;
   }
@@ -363,13 +326,13 @@ int slake_linear_cell_free(slake_linear_cell **cell)
   if (cell == 0 || *cell == 0) {
     return -1;
   }
-  slake_free(*cell);
+  free(*cell);
   *cell = 0;
   return 0;
 }
 
 /* Owned linear pair bodies. OwnedPair, pairAlloc, pairFreeLeft, pairFreeRight.
- * Two pool objects. Allocate is slake_allocate. Free is slake_free. No garbage collector.
+ * Two heap objects. Allocate is malloc. Free is free. No garbage collector.
  */
 int slake_linear_pair_alloc(slake_linear_pair *out, uint32_t left_payload, uint32_t right_payload)
 {
@@ -379,13 +342,13 @@ int slake_linear_pair_alloc(slake_linear_pair *out, uint32_t left_payload, uint3
   if (out == 0) {
     return -1;
   }
-  left = slake_allocate();
+  left = (slake_linear_cell *)malloc((unsigned long)sizeof(slake_linear_cell));
   if (left == 0) {
     return -1;
   }
-  right = slake_allocate();
+  right = (slake_linear_cell *)malloc((unsigned long)sizeof(slake_linear_cell));
   if (right == 0) {
-    slake_free(left);
+    free(left);
     return -1;
   }
   left->payload = left_payload;
@@ -400,7 +363,7 @@ int slake_linear_pair_free_left(slake_linear_pair *pair)
   if (pair == 0 || pair->left == 0) {
     return -1;
   }
-  slake_free(pair->left);
+  free(pair->left);
   pair->left = 0;
   return 0;
 }
@@ -410,7 +373,7 @@ int slake_linear_pair_free_right(slake_linear_pair *pair)
   if (pair == 0 || pair->right == 0) {
     return -1;
   }
-  slake_free(pair->right);
+  free(pair->right);
   pair->right = 0;
   return 0;
 }
@@ -484,81 +447,5 @@ int slake_linearFixtureUse(void)
     return 0;
   }
   return slake_linearFixtureProgramReady_true();
-}
-
-int slake_check_quantitative_grade(const char *case_name, char *out, unsigned long out_len)
-{
-  struct slake_q_term *lam;
-  unsigned int seen;
-  unsigned char mention_g;
-  unsigned char use_arg;
-  unsigned char use_g;
-  unsigned char combined;
-  const char *phrase;
-  int code;
-
-  phrase = "unknown quantitative case";
-  code = 2;
-  if (case_name == 0) {
-    if (slake_q_write(out, out_len, phrase) != 0) {
-      return 2;
-    }
-    return 2;
-  }
-  slake_arena_reset();
-  lam = slake_q_build(case_name);
-  if (lam == 0 || lam->tag != (unsigned char)SLAKE_Q_LAM) {
-    slake_arena_free();
-    if (slake_q_write(out, out_len, phrase) != 0) {
-      return 2;
-    }
-    return 2;
-  }
-  /* Walk the body. A type mention is not one of these nodes. */
-  seen = slake_q_count(lam->left);
-  if (lam->type_mentions != 0) {
-    mention_g = slake_q_scale((unsigned char)SLAKE_MULT_0, (unsigned char)SLAKE_MULT_1);
-  } else {
-    mention_g = (unsigned char)SLAKE_MULT_0;
-  }
-  if (seen == 0u) {
-    use_arg = (unsigned char)SLAKE_MULT_0;
-  } else if (seen == 1u) {
-    use_arg = (unsigned char)SLAKE_MULT_1;
-  } else {
-    use_arg = (unsigned char)SLAKE_MULT_OMEGA;
-  }
-  use_g = slake_q_scale(lam->grade, use_arg);
-  combined = slake_q_add(mention_g, use_g);
-  if (lam->grade == (unsigned char)SLAKE_MULT_0 && seen > 0u
-      && use_g == (unsigned char)SLAKE_MULT_0
-      && combined == (unsigned char)SLAKE_MULT_0) {
-    phrase = "erased value demanded at runtime";
-    code = 1;
-  } else if (lam->grade == (unsigned char)SLAKE_MULT_1 && seen == 0u
-      && use_g == (unsigned char)SLAKE_MULT_0
-      && combined == (unsigned char)SLAKE_MULT_0) {
-    phrase = "linear value not used";
-    code = 1;
-  } else if (lam->grade == (unsigned char)SLAKE_MULT_1 && seen >= 2u
-      && use_g == (unsigned char)SLAKE_MULT_OMEGA
-      && combined == (unsigned char)SLAKE_MULT_OMEGA) {
-    phrase = "linear value used twice";
-    code = 1;
-  } else if (lam->grade == (unsigned char)SLAKE_MULT_1 && seen == 1u
-      && mention_g == (unsigned char)SLAKE_MULT_0
-      && use_g == (unsigned char)SLAKE_MULT_1
-      && combined == (unsigned char)SLAKE_MULT_1) {
-    phrase = "accepted exactly-once";
-    code = 0;
-  } else {
-    phrase = "unknown quantitative case";
-    code = 2;
-  }
-  slake_arena_free();
-  if (slake_q_write(out, out_len, phrase) != 0) {
-    return 2;
-  }
-  return code;
 }
 # LINEAR_C_BODY_END

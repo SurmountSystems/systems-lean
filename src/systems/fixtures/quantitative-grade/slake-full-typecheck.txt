@@ -1,0 +1,1 @@
+def slakeProgram (src : Source) : Program := read src

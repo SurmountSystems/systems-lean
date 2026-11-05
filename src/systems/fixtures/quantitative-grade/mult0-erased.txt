@@ -1,0 +1,4 @@
+case mult0Erased
+binder 0 x : A
+result A
+body x

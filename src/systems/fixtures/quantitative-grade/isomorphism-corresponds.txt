@@ -1,0 +1,1 @@
+def bridgeForms (s : SafeForm) : FastForm := mapForm s

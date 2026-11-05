@@ -87,9 +87,9 @@ several independent kernels that now come with the toolchain." Surrounding:
 `nanoda`, `con-leche` and `con-ron` ... With `--paranoid`, both commands run
 all of these checkers in addition to Lean's own kernel."
 
-**Clocks:** Dual clocks stay unadded. Specimen keep is one clock. The standing
-Lean 4 guess is 10.0 days / 40.0m. The standing mathlib guess is 5.0 days /
-20.0m. Do not add those clocks.
+**Old day guesses:** Retired 2026-11-05. They are not a schedule and they are
+not status. Do not print them. A missing file is written down, and the other
+named files keep running.
 
 Pointer: `/home/hunter/.agents/reports/remaining-2026-10-17-prove-honesty.md`.
 Do not write `WATCHER.md`. Do not emit a next implement prompt.

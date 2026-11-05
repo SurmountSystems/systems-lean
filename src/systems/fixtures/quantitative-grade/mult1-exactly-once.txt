@@ -1,0 +1,4 @@
+case mult1ExactlyOnce
+binder 1 t : Token
+result Ack t
+body ack t

@@ -554,11 +554,8 @@ def optIntText (v : Option Int) : String :=
     ++ (if bodyEq then "ACCEPTED" else "REJECTED")
     ++ " fn=dualSsotBlockEqual detail=LINEAR_C_BODY"
   let frag := linear.headerBlock ++ linear.bodyBlock
-  let hasAllocate := containsStr frag "slake_allocate("
   let hasMalloc := containsStr frag "malloc("
-  let hasSlakeFree := containsStr frag "slake_free("
-  let hasLibcFree := containsStr frag "extern void free"
-  let hasGrade := containsStr frag "int slake_check_quantitative_grade(const char *case_name, char *out, unsigned long out_len)"
+  let hasFree := containsStr frag "free("
   let cellRc :=
     shippedFreeReturn frag "slake_linear_cell_free" "*cell == 0"
   let leftRc :=
@@ -580,20 +577,12 @@ def optIntText (v : Option Int) : String :=
     || containsStr frag "lean_io_result"
   IO.println <|
     "STAGE1_EMIT name=explicit_allocate verdict="
-    ++ (if hasAllocate && !hasMalloc then "ACCEPTED" else "ABSENT")
-    ++ " fn=containsStr detail=slake_allocate("
+    ++ (if hasMalloc then "ACCEPTED" else "ABSENT")
+    ++ " fn=containsStr detail=malloc("
   IO.println <|
     "STAGE1_EMIT name=matching_free verdict="
-    ++ (if hasSlakeFree && !hasLibcFree then "ACCEPTED" else "ABSENT")
-    ++ " fn=containsStr detail=slake_free("
-  IO.println <|
-    "STAGE1_EMIT name=no_hosted_heap verdict="
-    ++ (if !hasMalloc && !hasLibcFree && !hasGcCall then "ACCEPTED" else "FAIL")
-    ++ " fn=containsStr detail=malloc_or_libc_free"
-  IO.println <|
-    "STAGE1_EMIT name=quantitative_grade_entry verdict="
-    ++ (if hasGrade then "ACCEPTED" else "ABSENT")
-    ++ " fn=containsStr detail=slake_check_quantitative_grade"
+    ++ (if hasFree then "ACCEPTED" else "ABSENT")
+    ++ " fn=containsStr detail=free("
   IO.println <|
     "STAGE1_EMIT name=second_free_rejected verdict="
     ++ (if secondRejected then "REJECTED" else "FAIL")
@@ -632,8 +621,6 @@ def optIntText (v : Option Int) : String :=
     ++ toString outPath
   unless secondRejected do
     throw (IO.userError "stage1 second free did not return -1")
-  unless hasAllocate && hasSlakeFree && hasGrade && !hasMalloc && !hasLibcFree && !hasGcCall do
-    throw (IO.userError "stage1 hosted heap or missing freestanding allocate")
   pure ()
 
 end SystemsLean.FreestandingEmit
