@@ -25,4 +25,4 @@ import SystemsLean.HostFrontLiveLlvmComposeTextMain
 
 /-- lean --run entry: forward argv (repo root). -/
 def main (args : List String) : IO UInt32 :=
-  SystemsLean.HostFrontLiveLlvmComposeTextMain.main args
+  runLlvmComposeTextMain args

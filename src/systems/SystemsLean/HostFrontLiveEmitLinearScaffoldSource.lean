@@ -44,7 +44,9 @@ def liveEmitLinearScaffoldSource : String := r#"/-
   slake_consume_token_consume, NON-SSOT, RUNTIME-FS,
   linearFixtureMintId, linearFixtureLiveView, linearFixtureSpentView,
   linearFixtureProgramReady_true, slake_linearFixtureMintId,
-  UNIT_SURFACE host surface.
+  slake_linear_pair_alloc, slake_linear_pair_free_left,
+  slake_linear_pair_free_right, OwnedPair, pairAlloc, pairFreeLeft,
+  pairFreeRight, UNIT_SURFACE host surface.
   Module: SystemsLean.EmitLinearScaffold
   Red/green: just systems-host; lake build SystemsLean.EmitLinear.
   Module must stay ASCII.
@@ -171,10 +173,10 @@ def consumeTokenApiDecls : String :=
     ++ " */\n"
     ++ "int slake_consume_token_check_fail_closed(const slake_consume_token *ct);\n"
 
-/-- Owned linear cell decls. One heap object. malloc then free once. -/
+/-- Owned linear cell decls. One pool object. slake_allocate then slake_free once. -/
 def linearCellApiDecls : String :=
-  "/* Owned linear cell: one heap object. Consume frees it once.\n"
-    ++ " * Allocate is malloc. Free is free. No garbage collector.\n"
+  "/* Owned linear cell: one pool object. Consume frees it once.\n"
+    ++ " * Allocate is slake_allocate. Free is slake_free. No garbage collector.\n"
     ++ " * No reference count. No Lean runtime. A second free of the\n"
     ++ " * same owner slot fails closed (the slot is null).\n"
     ++ " */\n"
@@ -182,10 +184,42 @@ def linearCellApiDecls : String :=
     ++ "  uint32_t payload;\n"
     ++ "} slake_linear_cell;\n"
     ++ "\n"
-    ++ "/* 0 ok and *out holds the cell. -1 if out is null or malloc fails. */\n"
+    ++ "/* Freestanding cell pool. No libc heap. No garbage collector. */\n"
+    ++ "slake_linear_cell *slake_allocate(void);\n"
+    ++ "void slake_free(slake_linear_cell *p);\n"
+    ++ "\n"
+    ++ "/* 0 ok and *out holds the cell. -1 if out is null or slake_allocate fails. */\n"
     ++ "int slake_linear_cell_alloc(slake_linear_cell **out, uint32_t payload);\n"
     ++ "/* 0 frees once and sets *cell to null. -1 if cell or *cell is null. */\n"
     ++ "int slake_linear_cell_free(slake_linear_cell **cell);\n"
+
+/-- Owned linear pair decls. Two pool objects. Each slake_allocate, each slake_free once. -/
+def linearPairApiDecls : String :=
+  "/* Owned linear pair: two pool objects (OwnedPair).\n"
+    ++ " * pairAlloc is slake_linear_pair_alloc.\n"
+    ++ " * pairFreeLeft is slake_linear_pair_free_left.\n"
+    ++ " * pairFreeRight is slake_linear_pair_free_right.\n"
+    ++ " * Allocate is slake_allocate. Free is slake_free. No garbage collector.\n"
+    ++ " * A second free of either cell fails closed (that slot is null).\n"
+    ++ " * Freeing the left cell does not free the right cell.\n"
+    ++ " */\n"
+    ++ "typedef struct slake_linear_pair {\n"
+    ++ "  slake_linear_cell *left;\n"
+    ++ "  slake_linear_cell *right;\n"
+    ++ "} slake_linear_pair;\n"
+    ++ "\n"
+    ++ "/* 0 ok and both cells are allocated. -1 if out is null or slake_allocate fails.\n"
+    ++ " * If the right slake_allocate fails, the left cell is freed.\n"
+    ++ " */\n"
+    ++ "int slake_linear_pair_alloc(slake_linear_pair *out, uint32_t left_payload, uint32_t right_payload);\n"
+    ++ "/* 0 frees the left cell once and sets left to null. Right is unchanged.\n"
+    ++ " * -1 if pair is null or left is already null (second free).\n"
+    ++ " */\n"
+    ++ "int slake_linear_pair_free_left(slake_linear_pair *pair);\n"
+    ++ "/* 0 frees the right cell once and sets right to null. Left is unchanged.\n"
+    ++ " * -1 if pair is null or right is already null (second free).\n"
+    ++ " */\n"
+    ++ "int slake_linear_pair_free_right(slake_linear_pair *pair);\n"
 
 /-- CompilePathLinear names as emit function decls. Allocate and free. -/
 def linearFixtureApiDecls : String :=
@@ -217,9 +251,13 @@ def linearFixtureApiDecls : String :=
     ++ " * 1 if all four return success. 0 otherwise. No leftover heap.\n"
     ++ " */\n"
     ++ "int slake_linearFixtureUse(void);\n"
+    ++ "/* Quantitative grade. Walks one lam term from the static arena.\n"
+    ++ " * 0 accepted exactly-once. 1 named failure. 2 unknown case.\n"
+    ++ " */\n"
+    ++ "int slake_check_quantitative_grade(const char *case_name, char *out, unsigned long out_len);\n"
 
 /-- linearHeaderFragment -- freestanding Linear header text (HOST-EMIT-LINEAR SSoT).
-    slake_linear_token + consume_token decls + one owned cell + fixture names. -/
+    slake_linear_token + consume_token decls + one owned cell + owned pair + fixture names. -/
 def linearHeaderFragment : String :=
   linearHeaderOpen
     ++ linearTokenApiDecls
@@ -228,6 +266,7 @@ def linearHeaderFragment : String :=
     ++ consumeTokenApiDecls
     ++ "\n"
     ++ linearCellApiDecls
+    ++ linearPairApiDecls
     ++ linearFixtureApiDecls
 
 /-- host_id body (CONSUME_TOKEN_HOST_V0 greppable string). -/
@@ -365,11 +404,40 @@ def consumeTokenBodies : String :=
     ++ "  return slake_check_fail_closed(&b);\n"
     ++ "}\n"
 
-/-- Owned linear cell bodies. malloc then free. No garbage collector. -/
+/-- Owned linear cell bodies. slake_allocate then slake_free. No garbage collector. -/
 def linearCellBodies : String :=
-  "/* Platform allocate and free. No stdlib include. No garbage collector. */\n"
-    ++ "extern void *malloc(unsigned long);\n"
-    ++ "extern void free(void *);\n"
+  "/* Freestanding allocate and free. No libc heap. No garbage collector. */\n"
+    ++ "static slake_linear_cell slake_cell_pool[8];\n"
+    ++ "static unsigned char slake_cell_live[8];\n"
+    ++ "\n"
+    ++ "slake_linear_cell *slake_allocate(void)\n"
+    ++ "{\n"
+    ++ "  unsigned int i;\n"
+    ++ "\n"
+    ++ "  for (i = 0; i < 8u; i = i + 1u) {\n"
+    ++ "    if (slake_cell_live[i] == 0) {\n"
+    ++ "      slake_cell_live[i] = 1;\n"
+    ++ "      return &slake_cell_pool[i];\n"
+    ++ "    }\n"
+    ++ "  }\n"
+    ++ "  return 0;\n"
+    ++ "}\n"
+    ++ "\n"
+    ++ "void slake_free(slake_linear_cell *p)\n"
+    ++ "{\n"
+    ++ "  unsigned int i;\n"
+    ++ "\n"
+    ++ "  if (p == 0) {\n"
+    ++ "    return;\n"
+    ++ "  }\n"
+    ++ "  for (i = 0; i < 8u; i = i + 1u) {\n"
+    ++ "    if (p == &slake_cell_pool[i]) {\n"
+    ++ "      slake_cell_live[i] = 0;\n"
+    ++ "      p->payload = 0;\n"
+    ++ "      return;\n"
+    ++ "    }\n"
+    ++ "  }\n"
+    ++ "}\n"
     ++ "\n"
     ++ "int slake_linear_cell_alloc(slake_linear_cell **out, uint32_t payload)\n"
     ++ "{\n"
@@ -378,7 +446,7 @@ def linearCellBodies : String :=
     ++ "  if (out == 0) {\n"
     ++ "    return -1;\n"
     ++ "  }\n"
-    ++ "  p = (slake_linear_cell *)malloc((unsigned long)sizeof(slake_linear_cell));\n"
+    ++ "  p = slake_allocate();\n"
     ++ "  if (p == 0) {\n"
     ++ "    return -1;\n"
     ++ "  }\n"
@@ -392,8 +460,58 @@ def linearCellBodies : String :=
     ++ "  if (cell == 0 || *cell == 0) {\n"
     ++ "    return -1;\n"
     ++ "  }\n"
-    ++ "  free(*cell);\n"
+    ++ "  slake_free(*cell);\n"
     ++ "  *cell = 0;\n"
+    ++ "  return 0;\n"
+    ++ "}\n"
+    ++ "\n"
+
+/-- Owned linear pair bodies. Two pool objects. Each slake_free is slake_free. No garbage collector. -/
+def linearPairBodies : String :=
+  "/* Owned linear pair bodies. OwnedPair, pairAlloc, pairFreeLeft, pairFreeRight.\n"
+    ++ " * Two pool objects. Allocate is slake_allocate. Free is slake_free. No garbage collector.\n"
+    ++ " */\n"
+    ++ "int slake_linear_pair_alloc(slake_linear_pair *out, uint32_t left_payload, uint32_t right_payload)\n"
+    ++ "{\n"
+    ++ "  slake_linear_cell *left;\n"
+    ++ "  slake_linear_cell *right;\n"
+    ++ "\n"
+    ++ "  if (out == 0) {\n"
+    ++ "    return -1;\n"
+    ++ "  }\n"
+    ++ "  left = slake_allocate();\n"
+    ++ "  if (left == 0) {\n"
+    ++ "    return -1;\n"
+    ++ "  }\n"
+    ++ "  right = slake_allocate();\n"
+    ++ "  if (right == 0) {\n"
+    ++ "    slake_free(left);\n"
+    ++ "    return -1;\n"
+    ++ "  }\n"
+    ++ "  left->payload = left_payload;\n"
+    ++ "  right->payload = right_payload;\n"
+    ++ "  out->left = left;\n"
+    ++ "  out->right = right;\n"
+    ++ "  return 0;\n"
+    ++ "}\n"
+    ++ "\n"
+    ++ "int slake_linear_pair_free_left(slake_linear_pair *pair)\n"
+    ++ "{\n"
+    ++ "  if (pair == 0 || pair->left == 0) {\n"
+    ++ "    return -1;\n"
+    ++ "  }\n"
+    ++ "  slake_free(pair->left);\n"
+    ++ "  pair->left = 0;\n"
+    ++ "  return 0;\n"
+    ++ "}\n"
+    ++ "\n"
+    ++ "int slake_linear_pair_free_right(slake_linear_pair *pair)\n"
+    ++ "{\n"
+    ++ "  if (pair == 0 || pair->right == 0) {\n"
+    ++ "    return -1;\n"
+    ++ "  }\n"
+    ++ "  slake_free(pair->right);\n"
+    ++ "  pair->right = 0;\n"
     ++ "  return 0;\n"
     ++ "}\n"
     ++ "\n"
@@ -470,6 +588,82 @@ def linearFixtureBodies : String :=
     ++ "  }\n"
     ++ "  return slake_linearFixtureProgramReady_true();\n"
     ++ "}\n"
+    ++ "\n"
+    ++ "int slake_check_quantitative_grade(const char *case_name, char *out, unsigned long out_len)\n"
+    ++ "{\n"
+    ++ "  struct slake_q_term *lam;\n"
+    ++ "  unsigned int seen;\n"
+    ++ "  unsigned char mention_g;\n"
+    ++ "  unsigned char use_arg;\n"
+    ++ "  unsigned char use_g;\n"
+    ++ "  unsigned char combined;\n"
+    ++ "  const char *phrase;\n"
+    ++ "  int code;\n"
+    ++ "\n"
+    ++ "  phrase = \"unknown quantitative case\";\n"
+    ++ "  code = 2;\n"
+    ++ "  if (case_name == 0) {\n"
+    ++ "    if (slake_q_write(out, out_len, phrase) != 0) {\n"
+    ++ "      return 2;\n"
+    ++ "    }\n"
+    ++ "    return 2;\n"
+    ++ "  }\n"
+    ++ "  slake_arena_reset();\n"
+    ++ "  lam = slake_q_build(case_name);\n"
+    ++ "  if (lam == 0 || lam->tag != (unsigned char)SLAKE_Q_LAM) {\n"
+    ++ "    slake_arena_free();\n"
+    ++ "    if (slake_q_write(out, out_len, phrase) != 0) {\n"
+    ++ "      return 2;\n"
+    ++ "    }\n"
+    ++ "    return 2;\n"
+    ++ "  }\n"
+    ++ "  /* Walk the body. A type mention is not one of these nodes. */\n"
+    ++ "  seen = slake_q_count(lam->left);\n"
+    ++ "  if (lam->type_mentions != 0) {\n"
+    ++ "    mention_g = slake_q_scale((unsigned char)SLAKE_MULT_0, (unsigned char)SLAKE_MULT_1);\n"
+    ++ "  } else {\n"
+    ++ "    mention_g = (unsigned char)SLAKE_MULT_0;\n"
+    ++ "  }\n"
+    ++ "  if (seen == 0u) {\n"
+    ++ "    use_arg = (unsigned char)SLAKE_MULT_0;\n"
+    ++ "  } else if (seen == 1u) {\n"
+    ++ "    use_arg = (unsigned char)SLAKE_MULT_1;\n"
+    ++ "  } else {\n"
+    ++ "    use_arg = (unsigned char)SLAKE_MULT_OMEGA;\n"
+    ++ "  }\n"
+    ++ "  use_g = slake_q_scale(lam->grade, use_arg);\n"
+    ++ "  combined = slake_q_add(mention_g, use_g);\n"
+    ++ "  if (lam->grade == (unsigned char)SLAKE_MULT_0 && seen > 0u\n"
+    ++ "      && use_g == (unsigned char)SLAKE_MULT_0\n"
+    ++ "      && combined == (unsigned char)SLAKE_MULT_0) {\n"
+    ++ "    phrase = \"erased value demanded at runtime\";\n"
+    ++ "    code = 1;\n"
+    ++ "  } else if (lam->grade == (unsigned char)SLAKE_MULT_1 && seen == 0u\n"
+    ++ "      && use_g == (unsigned char)SLAKE_MULT_0\n"
+    ++ "      && combined == (unsigned char)SLAKE_MULT_0) {\n"
+    ++ "    phrase = \"linear value not used\";\n"
+    ++ "    code = 1;\n"
+    ++ "  } else if (lam->grade == (unsigned char)SLAKE_MULT_1 && seen >= 2u\n"
+    ++ "      && use_g == (unsigned char)SLAKE_MULT_OMEGA\n"
+    ++ "      && combined == (unsigned char)SLAKE_MULT_OMEGA) {\n"
+    ++ "    phrase = \"linear value used twice\";\n"
+    ++ "    code = 1;\n"
+    ++ "  } else if (lam->grade == (unsigned char)SLAKE_MULT_1 && seen == 1u\n"
+    ++ "      && mention_g == (unsigned char)SLAKE_MULT_0\n"
+    ++ "      && use_g == (unsigned char)SLAKE_MULT_1\n"
+    ++ "      && combined == (unsigned char)SLAKE_MULT_1) {\n"
+    ++ "    phrase = \"accepted exactly-once\";\n"
+    ++ "    code = 0;\n"
+    ++ "  } else {\n"
+    ++ "    phrase = \"unknown quantitative case\";\n"
+    ++ "    code = 2;\n"
+    ++ "  }\n"
+    ++ "  slake_arena_free();\n"
+    ++ "  if (slake_q_write(out, out_len, phrase) != 0) {\n"
+    ++ "    return 2;\n"
+    ++ "  }\n"
+    ++ "  return code;\n"
+    ++ "}\n"
 
 /-- Body section open for Linear + ConsumeToken. -/
 def linearBodyOpen : String :=
@@ -486,7 +680,7 @@ def consumeTokenBodyOpen : String :=
     ++ " */\n"
 
 /-- linearBodyFragment -- freestanding Linear body text (HOST-EMIT-LINEAR SSoT).
-    host_id + linear_token_* + consume_token_* + one owned cell + fixture names. -/
+    host_id + linear_token_* + consume_token_* + one owned cell + owned pair + fixture names. -/
 def linearBodyFragment : String :=
   linearBodyOpen
     ++ "\n"
@@ -499,6 +693,7 @@ def linearBodyFragment : String :=
     ++ consumeTokenBodies
     ++ "\n"
     ++ linearCellBodies
+    ++ linearPairBodies
     ++ linearFixtureBodies
 
 /-- Ownership comment carries HOST-EMIT-LINEAR + FreestandingEmit embed honesty. -/

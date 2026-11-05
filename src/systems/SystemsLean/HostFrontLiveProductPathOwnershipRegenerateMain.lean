@@ -23,6 +23,10 @@
 
 import SystemsLean.HostFrontLiveProductPathOwnershipRegenerate
 
+namespace SystemsLean.HostFrontLiveProductPathOwnershipRegenerateMain
+
 /-- lean --run entry: forward argv (repo root). -/
 def main (args : List String) : IO UInt32 :=
   SystemsLean.HostFrontLiveProductPathOwnershipRegenerate.main args
+
+end SystemsLean.HostFrontLiveProductPathOwnershipRegenerateMain

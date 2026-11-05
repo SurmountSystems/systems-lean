@@ -1,0 +1,4 @@
+case unused
+binder 1 x : A
+result Unit
+body unit

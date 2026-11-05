@@ -6,9 +6,11 @@
   Live accept spawns this ELF `--slake-check` (no in-process environment).
 
   Spec (readable):
-  - findLiveMultPath resolves SystemsLean/Mult.lean from Lake cwd
-    (src/systems) or repo-root cwd. none if neither exists.
-    Does not write Mult into temp.
+  - findLiveRelPath is the one live-file lookup. It tries the
+    process cwd, then src/systems, then
+    /home/nixbuilder/iso/src/systems when both relatives miss.
+  - findLiveMultPath resolves SystemsLean/Mult.lean through
+    findLiveRelPath. Does not write Mult into temp.
   - tryCompileLiveModule compiles only that live path by spawning
     this ELF `--slake-check SystemsLean.Mult`. A temp snippet is
     not this accept. In-process mkEmptyEnvironment throws while
@@ -18,8 +20,7 @@
     walk and rejects that walk as this accept.
   - The drive is good && !bad && isolation.
   - findLiveMultTheoremsPath resolves SystemsLean/MultTheorems.lean
-    from Lake cwd or repo-root cwd. none if neither exists.
-    Does not write MultTheorems into temp.
+    through findLiveRelPath. Does not write MultTheorems into temp.
   - tryCompileLiveTheorems spawns this ELF for live Mult, then
     for live MultTheorems. A live Mult path is not this accept.
     The accept is the child exit, not an in-process environment.
@@ -33,7 +34,7 @@
 
   Greppable: SYSTEMS_LEAN_HOST, HOST-ELAB-MEET, SLAKE_ELAB_MEET,
   tryCompileOnDiskModule, tryCompileOnDiskModuleIO,
-  findLiveMultPath, tryCompileLiveModule,
+  findLiveRelPath, findLiveMultPath, tryCompileLiveModule,
   findLiveMultTheoremsPath, tryCompileLiveTheorems,
   elabMeetDrivesLiveModule,
   elabMeetAcceptsGoodLiveModule,
@@ -64,35 +65,39 @@ namespace SystemsLean.ElabMeet
 
 open Lean Elab Command
 
-/-- Resolve live SystemsLean/Mult.lean.
-    Candidate A (Lake cwd = src/systems): SystemsLean/Mult.lean.
-    Candidate B (repo root cwd): src/systems/SystemsLean/Mult.lean.
-    First pathExists wins. none if neither exists.
-    Does not fall back to writing Mult into temp.
-    Greppable: findLiveMultPath. -/
-def findLiveMultPath : IO (Option System.FilePath) := do
-  let candA : System.FilePath := "SystemsLean/Mult.lean"
-  let candB : System.FilePath := "src/systems/SystemsLean/Mult.lean"
-  if (<- candA.pathExists) then
-    return some candA
-  if (<- candB.pathExists) then
-    return some candB
+/-- Resolve `rel` from the process cwd, then from a repo-root cwd,
+    then from /home/nixbuilder/iso/src/systems. The absolute root is
+    used only when both relatives are missing. `preferUnderSystems`
+    checks src/systems first, which keeps the lakefile off an umbrella
+    lakefile at the repo root. none if all three are missing.
+    Greppable: findLiveRelPath. -/
+def findLiveRelPath (rel : String) (preferUnderSystems : Bool) :
+    IO (Option System.FilePath) := do
+  let fromCwd : System.FilePath := rel
+  let fromRepo : System.FilePath := "src/systems/" ++ rel
+  let fromBuilder : System.FilePath :=
+    "/home/nixbuilder/iso/src/systems/" ++ rel
+  let first := if preferUnderSystems then fromRepo else fromCwd
+  let second := if preferUnderSystems then fromCwd else fromRepo
+  if (<- first.pathExists) then
+    return some first
+  if (<- second.pathExists) then
+    return some second
+  if (<- fromBuilder.pathExists) then
+    return some fromBuilder
   return none
 
-/-- Resolve live SystemsLean/MultTheorems.lean.
-    Candidate A (Lake cwd = src/systems): SystemsLean/MultTheorems.lean.
-    Candidate B (repo root cwd): src/systems/SystemsLean/MultTheorems.lean.
-    First pathExists wins. none if neither exists.
+/-- Resolve live SystemsLean/Mult.lean through findLiveRelPath.
+    Does not fall back to writing Mult into temp.
+    Greppable: findLiveMultPath. -/
+def findLiveMultPath : IO (Option System.FilePath) :=
+  findLiveRelPath "SystemsLean/Mult.lean" false
+
+/-- Resolve live SystemsLean/MultTheorems.lean through findLiveRelPath.
     Does not fall back to writing MultTheorems into temp.
     Greppable: findLiveMultTheoremsPath. -/
-def findLiveMultTheoremsPath : IO (Option System.FilePath) := do
-  let candA : System.FilePath := "SystemsLean/MultTheorems.lean"
-  let candB : System.FilePath := "src/systems/SystemsLean/MultTheorems.lean"
-  if (<- candA.pathExists) then
-    return some candA
-  if (<- candB.pathExists) then
-    return some candB
-  return none
+def findLiveMultTheoremsPath : IO (Option System.FilePath) :=
+  findLiveRelPath "SystemsLean/MultTheorems.lean" false
 
 /-- This bootstrap ELF. A child `--slake-check` starts from main, so
     `IO.initializing` is false there. Zero exit accepts. Nonzero rejects.

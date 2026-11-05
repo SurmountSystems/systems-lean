@@ -444,6 +444,198 @@ def main (args : List String) : IO UInt32 := do
     IO.eprintln s!"{e}"
     pure 1
 
+/-- True when `line` is the definition of `int name(`, not a prototype. -/
+def isShippedCDefLine (line name : String) : Bool :=
+  line.startsWith ("int " ++ name ++ "(") && !line.endsWith ";"
+
+/-- Lines of one shipped C definition, from the signature through column-0 `}`.
+    Prototypes end in `;` and are skipped. Does not allocate. -/
+def shippedCDefLines (frag name : String) : Option (List String) :=
+  let rec go (grab : Bool) (acc : List String) : List String -> Option (List String)
+    | [] => none
+    | line :: rest =>
+      if !grab && isShippedCDefLine line name then
+        go true [line] rest
+      else if grab && line == "}" then
+        some ((line :: acc).reverse)
+      else if grab then
+        go true (line :: acc) rest
+      else
+        go false acc rest
+  go false [] (frag.splitOn "\n")
+
+/-- Token after `return ` and before `;` or a space. Empty is none. -/
+def tokenAfterReturn (line : String) : Option String :=
+  match line.splitOn "return " with
+  | _ :: after :: _ =>
+    match after.splitOn ";" with
+    | tok :: _ =>
+      match tok.splitOn " " with
+      | t :: _ => if t == "" then none else some t
+      | [] => none
+    | [] => none
+  | _ => none
+
+/-- Integer at `tok`, optional leading minus. `String.drop` is copied. -/
+def intFromToken (tok : String) : Option Int :=
+  if tok == "" then
+    none
+  else if tok.startsWith "-" then
+    match String.toNat? (String.drop tok 1).copy with
+    | some n => some (-(Int.ofNat n))
+    | none => none
+  else
+    match String.toNat? tok with
+    | some n => some (Int.ofNat n)
+    | none => none
+
+/-- First return after a null-slot guard. The guard line itself counts. -/
+def returnAfterGuard (lines : List String) (guard : String) : Option Int :=
+  let rec go (seen : Bool) : List String -> Option Int
+    | [] => none
+    | line :: rest =>
+      let onLine :=
+        match tokenAfterReturn line with
+        | some tok => intFromToken tok
+        | none => none
+      if seen then
+        match onLine with
+        | some n => some n
+        | none => go true rest
+      else if containsStr line guard then
+        match onLine with
+        | some n => some n
+        | none => go true rest
+      else
+        go false rest
+  go false lines
+
+/-- True when any line contains `needle`. -/
+def linesHave (lines : List String) (needle : String) : Bool :=
+  match lines with
+  | [] => false
+  | line :: rest => containsStr line needle || linesHave rest needle
+
+/-- Return code of the shipped free. `guard` is the null slot (`*cell == 0`
+    or `pair->left == 0` or `pair->right == 0`). The code is the fragment's
+    own `return`, not a new allocator and not English prose. -/
+def shippedFreeReturn (frag name guard : String) : Option Int :=
+  match shippedCDefLines frag name with
+  | none => none
+  | some lines =>
+    if linesHave lines "free(" then returnAfterGuard lines guard else none
+
+def optIntText (v : Option Int) : String :=
+  match v with
+  | none => "none"
+  | some n => toString n
+
+/- Stage-1 linear identity. Calls shipped loadLinearSsot,
+   dualSsotBlockEqual, and requireDualSsotEqual. The second
+   free is the null-slot return of slake_linear_cell_free,
+   slake_linear_pair_free_left, and slake_linear_pair_free_right
+   in the fragment those functions compared. A missing pair
+   definition is not a pass. The written fragment is that SSOT
+   block. It is not a hand-edited C file. -/
+#eval show IO Unit from do
+  let path : System.FilePath :=
+    "/home/nixbuilder/iso/src/systems/emit/host_emit_linear.ssot.txt"
+  let linear <- loadLinearSsot path
+  let headerEq := dualSsotBlockEqual linear.headerBlock
+    SystemsLean.EmitLinear.linearHeaderFragment
+  let bodyEq := dualSsotBlockEqual linear.bodyBlock
+    SystemsLean.EmitLinear.linearBodyFragment
+  IO.println <|
+    "STAGE1_EMIT name=linear_header verdict="
+    ++ (if headerEq then "ACCEPTED" else "REJECTED")
+    ++ " fn=dualSsotBlockEqual detail=LINEAR_C_HEADER"
+  IO.println <|
+    "STAGE1_EMIT name=linear_body verdict="
+    ++ (if bodyEq then "ACCEPTED" else "REJECTED")
+    ++ " fn=dualSsotBlockEqual detail=LINEAR_C_BODY"
+  let frag := linear.headerBlock ++ linear.bodyBlock
+  let hasAllocate := containsStr frag "slake_allocate("
+  let hasMalloc := containsStr frag "malloc("
+  let hasSlakeFree := containsStr frag "slake_free("
+  let hasLibcFree := containsStr frag "extern void free"
+  let hasGrade := containsStr frag "int slake_check_quantitative_grade(const char *case_name, char *out, unsigned long out_len)"
+  let cellRc :=
+    shippedFreeReturn frag "slake_linear_cell_free" "*cell == 0"
+  let leftRc :=
+    shippedFreeReturn frag "slake_linear_pair_free_left" "pair->left == 0"
+  let rightRc :=
+    shippedFreeReturn frag "slake_linear_pair_free_right" "pair->right == 0"
+  let secondRejected :=
+    cellRc == some (-1) && leftRc == some (-1) && rightRc == some (-1)
+  let secondDetail :=
+    "slake_linear_cell_free returns " ++ optIntText cellRc
+      ++ " slake_linear_pair_free_left returns " ++ optIntText leftRc
+      ++ " slake_linear_pair_free_right returns " ++ optIntText rightRc
+  let hasNoGc := containsStr frag "No garbage collector"
+  let hasGcCall :=
+    containsStr frag "GC_malloc" || containsStr frag "boehm"
+  let hasNoLean := containsStr frag "No Lean runtime"
+  let hasHosted :=
+    containsStr frag "lean_initialize"
+    || containsStr frag "lean_io_result"
+  IO.println <|
+    "STAGE1_EMIT name=explicit_allocate verdict="
+    ++ (if hasAllocate && !hasMalloc then "ACCEPTED" else "ABSENT")
+    ++ " fn=containsStr detail=slake_allocate("
+  IO.println <|
+    "STAGE1_EMIT name=matching_free verdict="
+    ++ (if hasSlakeFree && !hasLibcFree then "ACCEPTED" else "ABSENT")
+    ++ " fn=containsStr detail=slake_free("
+  IO.println <|
+    "STAGE1_EMIT name=no_hosted_heap verdict="
+    ++ (if !hasMalloc && !hasLibcFree && !hasGcCall then "ACCEPTED" else "FAIL")
+    ++ " fn=containsStr detail=malloc_or_libc_free"
+  IO.println <|
+    "STAGE1_EMIT name=quantitative_grade_entry verdict="
+    ++ (if hasGrade then "ACCEPTED" else "ABSENT")
+    ++ " fn=containsStr detail=slake_check_quantitative_grade"
+  IO.println <|
+    "STAGE1_EMIT name=second_free_rejected verdict="
+    ++ (if secondRejected then "REJECTED" else "FAIL")
+    ++ " fn=slake_linear_cell_free detail="
+    ++ secondDetail
+  IO.println <|
+    "STAGE1_EMIT name=no_garbage_collector verdict="
+    ++ (if hasNoGc && !hasGcCall then "ACCEPTED" else "FAIL")
+    ++ " fn=containsStr detail=No garbage collector gc_call="
+    ++ toString hasGcCall
+  IO.println <|
+    "STAGE1_EMIT name=no_hosted_runtime verdict="
+    ++ (if hasNoLean && !hasHosted then "ACCEPTED" else "FAIL")
+    ++ " fn=containsStr detail=No Lean runtime hosted="
+    ++ toString hasHosted
+  let safePath : System.FilePath :=
+    "/home/nixbuilder/iso/src/systems/SystemsLean/SafeC.lean"
+  let safeSrc <- IO.FS.readFile safePath
+  let balFalse := containsStr safeSrc
+    "def balanceProofCarriedOut : Bool := false"
+  IO.println <|
+    "STAGE1_EMIT name=balanceProofCarriedOut verdict="
+    ++ (if balFalse then "false" else "ABSENT")
+    ++ " fn=containsStr detail=builder SafeC.lean"
+  requireDualSsotEqual "Linear HEADER" linear.headerBlock
+    SystemsLean.EmitLinear.linearHeaderFragment
+  requireDualSsotEqual "Linear BODY" linear.bodyBlock
+    SystemsLean.EmitLinear.linearBodyFragment
+  unless headerEq && bodyEq do
+    throw (IO.userError "stage1 linear identity failed")
+  let outPath : System.FilePath :=
+    "/tmp/grok-goal-82c68dcc19ba/implementer/emit.c"
+  IO.FS.writeFile outPath frag
+  IO.println <|
+    "STAGE1_EMIT name=wrote_fragment verdict=WROTE fn=IO.FS.writeFile detail="
+    ++ toString outPath
+  unless secondRejected do
+    throw (IO.userError "stage1 second free did not return -1")
+  unless hasAllocate && hasSlakeFree && hasGrade && !hasMalloc && !hasLibcFree && !hasGcCall do
+    throw (IO.userError "stage1 hosted heap or missing freestanding allocate")
+  pure ()
+
 end SystemsLean.FreestandingEmit
 
 -- Lake exe root is FreestandingEmitMain (thin main module). Top-level main lives

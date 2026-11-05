@@ -189,8 +189,8 @@ int slake_consume_token_is_live(const slake_consume_token *ct);
  */
 int slake_consume_token_check_fail_closed(const slake_consume_token *ct);
 
-/* Owned linear cell: one heap object. Consume frees it once.
- * Allocate is malloc. Free is free. No garbage collector.
+/* Owned linear cell: one pool object. Consume frees it once.
+ * Allocate is slake_allocate. Free is slake_free. No garbage collector.
  * No reference count. No Lean runtime. A second free of the
  * same owner slot fails closed (the slot is null).
  */
@@ -198,10 +198,39 @@ typedef struct slake_linear_cell {
   uint32_t payload;
 } slake_linear_cell;
 
-/* 0 ok and *out holds the cell. -1 if out is null or malloc fails. */
+/* Freestanding cell pool. No libc heap. No garbage collector. */
+slake_linear_cell *slake_allocate(void);
+void slake_free(slake_linear_cell *p);
+
+/* 0 ok and *out holds the cell. -1 if out is null or slake_allocate fails. */
 int slake_linear_cell_alloc(slake_linear_cell **out, uint32_t payload);
 /* 0 frees once and sets *cell to null. -1 if cell or *cell is null. */
 int slake_linear_cell_free(slake_linear_cell **cell);
+/* Owned linear pair: two pool objects (OwnedPair).
+ * pairAlloc is slake_linear_pair_alloc.
+ * pairFreeLeft is slake_linear_pair_free_left.
+ * pairFreeRight is slake_linear_pair_free_right.
+ * Allocate is slake_allocate. Free is slake_free. No garbage collector.
+ * A second free of either cell fails closed (that slot is null).
+ * Freeing the left cell does not free the right cell.
+ */
+typedef struct slake_linear_pair {
+  slake_linear_cell *left;
+  slake_linear_cell *right;
+} slake_linear_pair;
+
+/* 0 ok and both cells are allocated. -1 if out is null or slake_allocate fails.
+ * If the right slake_allocate fails, the left cell is freed.
+ */
+int slake_linear_pair_alloc(slake_linear_pair *out, uint32_t left_payload, uint32_t right_payload);
+/* 0 frees the left cell once and sets left to null. Right is unchanged.
+ * -1 if pair is null or left is already null (second free).
+ */
+int slake_linear_pair_free_left(slake_linear_pair *pair);
+/* 0 frees the right cell once and sets right to null. Left is unchanged.
+ * -1 if pair is null or right is already null (second free).
+ */
+int slake_linear_pair_free_right(slake_linear_pair *pair);
 /* CompilePathLinear names as emit functions (HOST-EMIT-LINEAR).
  * Allocate is slake_linear_cell_alloc. Free is slake_linear_cell_free.
  * No garbage collector. No Lean runtime. LINEAR-EXACT-ONCE.
@@ -230,6 +259,29 @@ int slake_linearFixtureProgramReady_true(void);
  * 1 if all four return success. 0 otherwise. No leftover heap.
  */
 int slake_linearFixtureUse(void);
+/* Quantitative grade. Walks one lam term from the static arena.
+ * 0 accepted exactly-once. 1 named failure. 2 unknown case.
+ * A case_name that begins with source: checks the suffix as source text.
+ */
+int slake_check_quantitative_grade(const char *case_name, char *out, unsigned long out_len);
+
+/* Systems Lean source buffer check. Whole-word namespace and end only.
+ * 0 means accepted systems lean source.
+ * 1 means rejected empty source, rejected missing namespace,
+ * or rejected unbalanced namespace.
+ * Writes the phrase only when out is non-null and out_len fits the phrase plus NUL.
+ * Null or text_len 0 is empty. No namespace word is missing.
+ * Unequal whole-word counts are unbalanced. A filename is not source text.
+ */
+int slake_check_systems_lean_source(const char *text, unsigned long text_len,
+    char *out, unsigned long out_len);
+
+/* Two POSIX threads judge one declaration text buffer.
+ * 0 is accepted kernel declaration. 1 is rejected.
+ * The text pointer is the caller buffer. No heap copy. No child process.
+ * Disagree returns 1.
+ */
+int slake_check_kernel_overlap(const char *text, unsigned long text_len);
 
 /* ---- Erasure (Erasure.slake / ERASE-RULE-MULT-0 / ERASE-NO-RUNTIME) ----
  * Zero-payload marker for MULT-0; EDGE-PROP / ERASE-PROP imperfect on sides.

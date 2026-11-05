@@ -1,0 +1,4 @@
+case usedTwice
+binder 1 x : A
+result Pair A A
+body pair x x

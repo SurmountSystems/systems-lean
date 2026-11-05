@@ -492,11 +492,6 @@ def liveParseRejectsEmpty : Bool :=
   | FrontResult.reject _ => true
   | FrontResult.accept _ => false
 
-/-- Live and spent keep views (not a new resource).
-    Two mutual names plus existing linear def stageId plus a theorem tactic.
-    Same walkKept four-form as CompilePathLinear.lean (linearFixtureLiveView /
-    linearFixtureSpentView / linearFixtureMintId / by decide).
-    Greppable: liveCompilePathLinearLiveView, WALKKEPT-KEEP. -/
 /-- Live view: accepted parse of CompilePathLinear.lean when keep succeeds. -/
 def liveCompilePathLinearLiveView : Option Module :=
   liveCompilePathLinearParsed?

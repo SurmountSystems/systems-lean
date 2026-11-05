@@ -20,6 +20,7 @@
 
 import SystemsLean.HostFrontLiveLlvmComposeText
 
-/-- lean --run entry: forward argv (repo root). -/
-def main (args : List String) : IO UInt32 :=
+/-- lean --run entry: forward argv (repo root). Not named main: the
+    MainMain driver owns the single root main. -/
+def runLlvmComposeTextMain (args : List String) : IO UInt32 :=
   SystemsLean.HostFrontLiveLlvmComposeText.main args

@@ -202,6 +202,31 @@ typedef struct slake_linear_cell {
 int slake_linear_cell_alloc(slake_linear_cell **out, uint32_t payload);
 /* 0 frees once and sets *cell to null. -1 if cell or *cell is null. */
 int slake_linear_cell_free(slake_linear_cell **cell);
+/* Owned linear pair: two heap objects (OwnedPair).
+ * pairAlloc is slake_linear_pair_alloc.
+ * pairFreeLeft is slake_linear_pair_free_left.
+ * pairFreeRight is slake_linear_pair_free_right.
+ * Allocate is malloc. Free is free. No garbage collector.
+ * A second free of either cell fails closed (that slot is null).
+ * Freeing the left cell does not free the right cell.
+ */
+typedef struct slake_linear_pair {
+  slake_linear_cell *left;
+  slake_linear_cell *right;
+} slake_linear_pair;
+
+/* 0 ok and both cells are allocated. -1 if out is null or malloc fails.
+ * If the right malloc fails, the left cell is freed.
+ */
+int slake_linear_pair_alloc(slake_linear_pair *out, uint32_t left_payload, uint32_t right_payload);
+/* 0 frees the left cell once and sets left to null. Right is unchanged.
+ * -1 if pair is null or left is already null (second free).
+ */
+int slake_linear_pair_free_left(slake_linear_pair *pair);
+/* 0 frees the right cell once and sets right to null. Left is unchanged.
+ * -1 if pair is null or right is already null (second free).
+ */
+int slake_linear_pair_free_right(slake_linear_pair *pair);
 /* CompilePathLinear names as emit functions (HOST-EMIT-LINEAR).
  * Allocate is slake_linear_cell_alloc. Free is slake_linear_cell_free.
  * No garbage collector. No Lean runtime. LINEAR-EXACT-ONCE.

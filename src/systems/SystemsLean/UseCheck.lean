@@ -55,6 +55,11 @@
     LinearCheck as Slake. NOT elaborator MULT-1 on Linear.Token axioms.
   - JoinMap unrestrictedShareHostUseOk is Mult omega + shareNat, not this log.
   - allTypesUseCheckDone stays false. Not elaborator-parity done.
+  - Usage is the closed semiring {0, 1, omega}. Usage.add and Usage.mul
+    are the operations a checker calls without the module pool.
+    rejectGrade1Discard, rejectGrade1Dup, and rejectGrade1AffineWeaken
+    are Check results, not comments. checkDependentLinear does not count
+    a result-type mention as a runtime use.
 
   Long-file split: erased / grade / binder / telescope / term / let /
   match / mutual theorems live in SystemsLean.UseCheckTheorems (same
@@ -118,6 +123,10 @@
   checkTerm_theorem_spent, theoremBodyUseCheckReady,
   checkTerm_lam_spent, lamUseCheckReady,
   checkTerm_app_spent, appUseCheckReady,
+  Usage, Usage.add, Usage.mul, usageSumZeroIffBothAll,
+  usageProdZeroIffEitherAll, usageAddOmegaHolds,
+  rejectGrade1Discard, rejectGrade1Dup, rejectGrade1AffineWeaken,
+  checkDependentLinear, grade0AvailableInType, grade0ErasedAtRuntime,
   allTypesUseCheckDone, UNIT_SURFACE
   host surface. Module: SystemsLean.UseCheck
   Red/green: just systems-host (nix/systems-host-presence/).
@@ -603,6 +612,251 @@ def appUseCheckReady : Bool :=
        (UseTerm.app (UseTerm.var 1)
          (UseTerm.app (UseTerm.var 2) (UseTerm.var 1)))
      = Check.doubleSpend)
+
+/-! ### Usage semiring {0, 1, omega}
+    Callable without the module pool. Not a printed cap.
+    1 + 1 = omega. Every grade plus omega is omega. omega times omega
+    is omega. A sum is zero only when both grades are zero. A product
+    is zero only when at least one grade is zero.
+    Grade 0 is erased at runtime and stays available in types.
+    Grade 1 is exact-once: discard and duplication are rejects.
+    Affine weakening of a grade-1 value is a reject.
+    A result-type mention of a grade-1 input is not a runtime use.
+    allTypesUseCheckDone stays false. -/
+
+/-- Closed usage semiring. zero is grade 0, one is grade 1, omega is
+    unrestricted. No other grade. -/
+inductive Usage where
+  | zero
+  | one
+  | omega
+  deriving Repr, DecidableEq
+
+/-- Addition. 1 + 1 saturates at omega. p + omega = omega. -/
+def Usage.add (p q : Usage) : Usage :=
+  match p, q with
+  | Usage.zero, Usage.zero => Usage.zero
+  | Usage.zero, Usage.one => Usage.one
+  | Usage.zero, Usage.omega => Usage.omega
+  | Usage.one, Usage.zero => Usage.one
+  | Usage.one, Usage.one => Usage.omega
+  | Usage.one, Usage.omega => Usage.omega
+  | Usage.omega, Usage.zero => Usage.omega
+  | Usage.omega, Usage.one => Usage.omega
+  | Usage.omega, Usage.omega => Usage.omega
+
+/-- Multiplication. A factor of zero yields zero. omega * omega = omega. -/
+def Usage.mul (p q : Usage) : Usage :=
+  match p, q with
+  | Usage.zero, Usage.zero => Usage.zero
+  | Usage.zero, Usage.one => Usage.zero
+  | Usage.zero, Usage.omega => Usage.zero
+  | Usage.one, Usage.zero => Usage.zero
+  | Usage.one, Usage.one => Usage.one
+  | Usage.one, Usage.omega => Usage.omega
+  | Usage.omega, Usage.zero => Usage.zero
+  | Usage.omega, Usage.one => Usage.omega
+  | Usage.omega, Usage.omega => Usage.omega
+
+/-- Map a semiring grade onto the existing checker grade. -/
+def Usage.toGrade : Usage -> Grade
+  | Usage.zero => Grade.erased
+  | Usage.one => Grade.linear
+  | Usage.omega => Grade.share
+
+/-- True when p + q is the zero grade. -/
+def usageSumIsZero (p q : Usage) : Bool :=
+  match Usage.add p q with
+  | Usage.zero => true
+  | Usage.one => false
+  | Usage.omega => false
+
+/-- True when both grades are zero. -/
+def usageBothZero (p q : Usage) : Bool :=
+  match p, q with
+  | Usage.zero, Usage.zero => true
+  | _, _ => false
+
+/-- Bool equality that reduces on concrete grades. -/
+def usageBoolSame (a b : Bool) : Bool :=
+  match a, b with
+  | true, true => true
+  | false, false => true
+  | true, false => false
+  | false, true => false
+
+/-- Sum is zero exactly when both grades are zero. -/
+def usageSumZeroIffBoth (p q : Usage) : Bool :=
+  usageBoolSame (usageSumIsZero p q) (usageBothZero p q)
+
+/-- The sum-zero law on every pair in {0, 1, omega}. -/
+def usageSumZeroIffBothAll : Bool :=
+  usageSumZeroIffBoth Usage.zero Usage.zero
+    && usageSumZeroIffBoth Usage.zero Usage.one
+    && usageSumZeroIffBoth Usage.zero Usage.omega
+    && usageSumZeroIffBoth Usage.one Usage.zero
+    && usageSumZeroIffBoth Usage.one Usage.one
+    && usageSumZeroIffBoth Usage.one Usage.omega
+    && usageSumZeroIffBoth Usage.omega Usage.zero
+    && usageSumZeroIffBoth Usage.omega Usage.one
+    && usageSumZeroIffBoth Usage.omega Usage.omega
+
+/-- True when p * q is the zero grade. -/
+def usageProdIsZero (p q : Usage) : Bool :=
+  match Usage.mul p q with
+  | Usage.zero => true
+  | Usage.one => false
+  | Usage.omega => false
+
+/-- True when at least one grade is zero. -/
+def usageEitherZero (p q : Usage) : Bool :=
+  match p, q with
+  | Usage.zero, _ => true
+  | _, Usage.zero => true
+  | _, _ => false
+
+/-- Product is zero exactly when at least one grade is zero. -/
+def usageProdZeroIffEither (p q : Usage) : Bool :=
+  usageBoolSame (usageProdIsZero p q) (usageEitherZero p q)
+
+/-- The product-zero law on every pair in {0, 1, omega}. -/
+def usageProdZeroIffEitherAll : Bool :=
+  usageProdZeroIffEither Usage.zero Usage.zero
+    && usageProdZeroIffEither Usage.zero Usage.one
+    && usageProdZeroIffEither Usage.zero Usage.omega
+    && usageProdZeroIffEither Usage.one Usage.zero
+    && usageProdZeroIffEither Usage.one Usage.one
+    && usageProdZeroIffEither Usage.one Usage.omega
+    && usageProdZeroIffEither Usage.omega Usage.zero
+    && usageProdZeroIffEither Usage.omega Usage.one
+    && usageProdZeroIffEither Usage.omega Usage.omega
+
+/-- p + omega = omega for one grade. -/
+def usageAddOmegaIsOmega (p : Usage) : Bool :=
+  match Usage.add p Usage.omega with
+  | Usage.omega => true
+  | Usage.zero => false
+  | Usage.one => false
+
+/-- p + omega = omega for every grade. -/
+def usageAddOmegaHolds : Bool :=
+  usageAddOmegaIsOmega Usage.zero
+    && usageAddOmegaIsOmega Usage.one
+    && usageAddOmegaIsOmega Usage.omega
+
+theorem usage_one_add_one :
+    Usage.add Usage.one Usage.one = Usage.omega := rfl
+
+theorem usage_zero_add_omega :
+    Usage.add Usage.zero Usage.omega = Usage.omega := rfl
+
+theorem usage_one_add_omega :
+    Usage.add Usage.one Usage.omega = Usage.omega := rfl
+
+theorem usage_omega_add_omega :
+    Usage.add Usage.omega Usage.omega = Usage.omega := rfl
+
+theorem usage_omega_mul_omega :
+    Usage.mul Usage.omega Usage.omega = Usage.omega := rfl
+
+theorem usageSumZeroIffBothAll_true :
+    usageSumZeroIffBothAll = true := rfl
+
+theorem usageProdZeroIffEitherAll_true :
+    usageProdZeroIffEitherAll = true := rfl
+
+theorem usageAddOmegaHolds_true :
+    usageAddOmegaHolds = true := rfl
+
+/-- Checker judgement for a semiring grade and a runtime use count.
+    Reuses checkGrade. Does not start the module pool. -/
+def judgeUsage (u : Usage) (uses : Nat) : Check :=
+  checkGrade (Usage.toGrade u) uses
+
+/-- Discard of grade 1. Reject result is Check.drop. -/
+def rejectGrade1Discard : Check :=
+  judgeUsage Usage.one 0
+
+/-- Duplication of grade 1. Reject result is Check.doubleSpend. -/
+def rejectGrade1Dup : Check :=
+  judgeUsage Usage.one 2
+
+/-- Affine weakening would accept zero uses of a grade-1 value.
+    This judgement does not. Reject result is Check.drop. -/
+def rejectGrade1AffineWeaken : Check :=
+  rejectGrade1Discard
+
+theorem rejectGrade1Discard_eq :
+    rejectGrade1Discard = Check.drop := rfl
+
+theorem rejectGrade1Dup_eq :
+    rejectGrade1Dup = Check.doubleSpend := rfl
+
+theorem rejectGrade1AffineWeaken_eq :
+    rejectGrade1AffineWeaken = Check.drop := rfl
+
+theorem judgeUsage_one_once :
+    judgeUsage Usage.one 1 = Check.ok := rfl
+
+/-- Result-type mentions are not runtime uses. Only bodyUses is counted. -/
+def runtimeUsesIgnoringType (_typeMentions bodyUses : Nat) : Nat :=
+  bodyUses
+
+/-- Dependent linear check. A type mention plus one body use is ok.
+    A type mention alone is still a discard. Two body uses still duplicate. -/
+def checkDependentLinear (typeMentions bodyUses : Nat) : Check :=
+  judgeUsage Usage.one (runtimeUsesIgnoringType typeMentions bodyUses)
+
+theorem runtimeUsesIgnoringType_ignores_mention (n : Nat) :
+    runtimeUsesIgnoringType n 1 = 1 := rfl
+
+theorem checkDependentLinear_mention_one_body :
+    checkDependentLinear 1 1 = Check.ok := rfl
+
+theorem checkDependentLinear_mention_alone_discard :
+    checkDependentLinear 1 0 = Check.drop := rfl
+
+theorem checkDependentLinear_mention_two_body :
+    checkDependentLinear 1 2 = Check.doubleSpend := rfl
+
+/-- Grade 0 remains available in types. Any type-mention count is accepted. -/
+def grade0AvailableInType (_typeMentions : Nat) : Check :=
+  Check.ok
+
+/-- Grade 0 is erased at runtime. A positive runtime count is Check.drop. -/
+def grade0ErasedAtRuntime (runtimeUses : Nat) : Check :=
+  checkErasedAbsent runtimeUses
+
+theorem grade0AvailableInType_ok (n : Nat) :
+    grade0AvailableInType n = Check.ok := rfl
+
+theorem grade0ErasedAtRuntime_absent :
+    grade0ErasedAtRuntime 0 = Check.ok := rfl
+
+theorem grade0ErasedAtRuntime_present :
+    grade0ErasedAtRuntime 1 = Check.drop := rfl
+
+/-- Grade omega is unrestricted, including discard and duplication. -/
+def judgeGradeOmega (uses : Nat) : Check :=
+  judgeUsage Usage.omega uses
+
+theorem judgeGradeOmega_unrestricted (uses : Nat) :
+    judgeGradeOmega uses = Check.ok := rfl
+
+/-- One pin a checker can call. Each conjunct is a reject or an equation. -/
+def usageSemiringReady : Bool :=
+  decide (Usage.add Usage.one Usage.one = Usage.omega)
+    && decide (rejectGrade1Discard = Check.drop)
+    && decide (rejectGrade1Dup = Check.doubleSpend)
+    && decide (rejectGrade1AffineWeaken = Check.drop)
+    && decide (checkDependentLinear 1 1 = Check.ok)
+    && decide (checkDependentLinear 1 0 = Check.drop)
+    && decide (grade0AvailableInType 1 = Check.ok)
+    && decide (grade0ErasedAtRuntime 1 = Check.drop)
+    && decide (judgeGradeOmega 2 = Check.ok)
+    && usageSumZeroIffBothAll
+    && usageProdZeroIffEitherAll
+    && usageAddOmegaHolds
 
 /-- Honesty: typed grade walk is growth, not all-types done. Flag stays false. -/
 def allTypesUseCheckDone : Bool := false

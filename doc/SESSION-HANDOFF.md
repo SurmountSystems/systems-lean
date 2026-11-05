@@ -33,6 +33,10 @@ Living leftover lives in `RESIDUAL-systems.md` Open. Do not write `WATCHER.md`.
 
 ## Status
 
+Operator 2026-11-05: Lake produces Slake before Mathlib. Do not skip to Mathlib. Slake keeps debug and trace logs. Watch each Slake process for 32 threads in that one process and quote every thread state and wchan.
+
+2026-11-05: Coordinator 01a1aa2c-6be1-733d-8aa8-aba67a9eaef3 is running the shipped one7 checker on the seven named Mathlib v4.35.0 obligation paths. The previous specialist died repeating a sentence after those remote runs and before mathlib.log gained MATHLIB-KERNEL-OBLIGATIONS-MATHLIB-FILES-20261105. Run the named files. Do not scan the tree.
+
 Systems Lean / Slake. Living leftover is **Lean 4.35 leftover** in
 `RESIDUAL-systems.md` Open. Independently reviewed ELF
 `/nix/store/97p32bdbdw6v79yxydi1y4s4s39ksp8j-slake-bootstrap`

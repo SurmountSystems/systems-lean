@@ -21,6 +21,10 @@
 
 import SystemsLean.HostFrontLiveProgramSubsetRebuild
 
+namespace SystemsLean.HostFrontLiveProgramSubsetRebuildMain
+
 /-- lean --run entry: forward argv (repo root). -/
 def main (args : List String) : IO UInt32 :=
   SystemsLean.HostFrontLiveProgramSubsetRebuild.main args
+
+end SystemsLean.HostFrontLiveProgramSubsetRebuildMain

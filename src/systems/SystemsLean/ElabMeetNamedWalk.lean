@@ -12,16 +12,21 @@
   Reuses tryCompileOnDiskModuleIO (no second elaborator).
 
   Spec (readable):
-  - findLiveLakefilePath resolves lakefile.lean from Lake cwd
-    (src/systems) or repo-root cwd. none if neither exists.
-  - findLiveBarrelPath resolves SystemsLean.lean the same way.
-  - findLiveModulePath resolves each live SystemsLean/Foo.lean.
+  - findLiveLakefilePath resolves lakefile.lean through
+    findLiveRelPath, src/systems first, then the builder tree
+    /home/nixbuilder/iso/src/systems when both relatives miss.
+  - findLiveBarrelPath resolves SystemsLean.lean from Lake cwd
+    or repo-root cwd. none if neither exists.
+  - findLiveModulePath resolves each live SystemsLean/Foo.lean
+    through findLiveRelPath, cwd-relative first.
   - parseRealLakeLibraryName reads a live lakefile and takes the
     single lean_lib Name. Two lean_lib lines are none.
   - barrelListsNamedMembers checks membership import lines.
   - tryCompileNamedMemberListIO compiles a named closed list.
-    Compile order starts with SystemsLean.Mult. Search path is
-    pushed after Mult. .olean files go under a temp directory.
+    Compile order starts with SystemsLean.Mult. After Mult, the
+    temp olean root is prepended only when that does not hide a
+    later module olean. Missing later oleans are linked into the
+    temp package directory without replacing fresh files.
   - tryCompileAfterNamedDepsIO compiles depOrder then srcPath.
     Used for planted-error sidecars. Not live-tree plant.
   - leftoverFakePackageLakefileText is leftover isolation text.
@@ -47,12 +52,13 @@
   slakePackageTypecheckWalk, elabMeetPlantNamedSubsetDrive,
   SLAKE_PACKAGE_TYPECHECK,
   tryCompileOnDiskModule, tryCompileOnDiskModuleIO,
-  tryCompileNamedMemberListIO, findLiveLakefilePath,
+  tryCompileNamedMemberListIO, findLiveRelPath, findLiveLakefilePath,
   findLiveBarrelPath, findLiveModulePath,
   parseRealLakeLibraryName, barrelListsNamedMembers,
   tryCompileAfterNamedDepsIO, leftoverFakePackageLakefileText,
   closedMemberToName, compileRemainingNamedMembersIO,
-  namedMemberOlearsExistIO,
+  namedMemberOlearsExistIO, searchPathForNamedCompile,
+  unlinkMirroredOlean,
   namedClosedSubsetNames, namedClosedSubsetCompileOrder,
   findLiveTypesPath, barrelListsNamedSubset,
   tryCompileNamedClosedSubset,
@@ -129,16 +135,11 @@ def elabMeetPlantNamedSubsetDrive
     Prefer src/systems/lakefile.lean when present (repo-root cwd has
     an Iso umbrella lakefile that is not lean_lib SystemsLean).
     Else lakefile.lean in cwd (Lake cwd = src/systems).
-    none if neither exists.
+    Else /home/nixbuilder/iso/src/systems/lakefile.lean.
+    none if all three are missing.
     Greppable: findLiveLakefilePath. -/
-def findLiveLakefilePath : IO (Option System.FilePath) := do
-  let candA : System.FilePath := "lakefile.lean"
-  let candB : System.FilePath := "src/systems/lakefile.lean"
-  if (<- candB.pathExists) then
-    return some candB
-  if (<- candA.pathExists) then
-    return some candA
-  return none
+def findLiveLakefilePath : IO (Option System.FilePath) :=
+  findLiveRelPath "lakefile.lean" true
 
 /-- Resolve live src/systems/SystemsLean.lean barrel.
     Candidate A (Lake cwd = src/systems): SystemsLean.lean.
@@ -157,17 +158,12 @@ def findLiveBarrelPath : IO (Option System.FilePath) := do
 /-- Resolve a live SystemsLean/Foo.lean from a dotted module name.
     Candidate A (Lake cwd = src/systems): SystemsLean/Foo.lean.
     Candidate B (repo root cwd): src/systems/SystemsLean/Foo.lean.
-    First pathExists wins. none if neither exists.
+    Candidate C, only if both miss:
+    /home/nixbuilder/iso/src/systems/SystemsLean/Foo.lean.
     Greppable: findLiveModulePath. -/
 def findLiveModulePath (modName : String) : IO (Option System.FilePath) := do
   let rel := String.intercalate "/" (modName.splitOn ".") ++ ".lean"
-  let candA : System.FilePath := rel
-  let candB : System.FilePath := "src/systems/" ++ rel
-  if (<- candA.pathExists) then
-    return some candA
-  if (<- candB.pathExists) then
-    return some candB
-  return none
+  findLiveRelPath rel false
 
 /-- Read one `lean_lib Name` from a Lake description.
     Empty lines, `--` comments, and other text are ignored.
@@ -212,6 +208,46 @@ def closedMemberToName (modName : String) : Name :=
   (modName.splitOn ".").foldl (init := Name.anonymous) fun n p =>
     Name.str n p
 
+/-- Drop a mirrored symlink so writeModule does not follow it into a
+    later root. A real file stays. A missing path is fine.
+    Greppable: unlinkMirroredOlean. -/
+def unlinkMirroredOlean (oleanPath : System.FilePath) : IO Unit := do
+  try
+    let mirrorMeta <- oleanPath.symlinkMetadata
+    if mirrorMeta.type == IO.FS.FileType.symlink then
+      IO.FS.removeFile oleanPath
+  catch _ =>
+    pure ()
+
+/-- Search path after Mult is compiled into `oleanDir`.
+    findWithExt does not require the module file to exist. The first
+    root whose package directory exists wins for every module in that
+    package. An empty prepended directory is skipped. A temp directory
+    that contains SystemsLean/ hides a later olean when that file is
+    missing under the temp root (HostFrontLine.olean). Link each missing
+    later olean into the temp package directory. Do not replace a file
+    already written there. If that link step fails, do not prepend.
+    Greppable: searchPathForNamedCompile. -/
+def searchPathForNamedCompile
+    (oleanDir : System.FilePath) (prev : SearchPath) : IO SearchPath := do
+  let herePkg := oleanDir / "SystemsLean"
+  if !(<- herePkg.isDir) then
+    return oleanDir :: prev
+  for root in prev do
+    let laterPkg := root / "SystemsLean"
+    if <- laterPkg.isDir then
+      let copied <- IO.Process.output {
+        cmd := "cp"
+        args := #[
+          "-Rs", "--update=none",
+          (laterPkg.toString ++ "/."),
+          herePkg.toString
+        ]
+      }
+      if copied.exitCode != 0 then
+        return prev
+  return oleanDir :: prev
+
 /-- Compile remaining members after Mult .olean is on the search path.
     Reuses tryCompileOnDiskModuleIO (no second elaborator). -/
 unsafe def compileRemainingNamedMembersIO
@@ -223,6 +259,8 @@ unsafe def compileRemainingNamedMembersIO
     match live? with
     | none => return false
     | some live =>
+      unlinkMirroredOlean
+        (Lean.modToFilePath oleanDir (closedMemberToName m) "olean")
       let compiled <-
         tryCompileOnDiskModuleIO live (closedMemberToName m) oleanDir
       if !compiled then
@@ -294,7 +332,8 @@ unsafe def tryCompileNamedMemberListIO
           if !compiledFirst then
             return false
           let prev <- searchPathRef.get
-          searchPathRef.set (oleanDir :: prev)
+          let sp <- searchPathForNamedCompile oleanDir prev
+          searchPathRef.set sp
           try
             let compiledRest <-
               compileRemainingNamedMembersIO oleanDir rest
@@ -328,7 +367,8 @@ unsafe def tryCompileAfterNamedDepsIO
       if !compiledFirst then
         return false
       let prev <- searchPathRef.get
-      searchPathRef.set (oleanDir :: prev)
+      let sp <- searchPathForNamedCompile oleanDir prev
+      searchPathRef.set sp
       try
         let compiledRest <-
           compileRemainingNamedMembersIO oleanDir rest
@@ -337,6 +377,7 @@ unsafe def tryCompileAfterNamedDepsIO
         let oleans <- namedMemberOlearsExistIO oleanDir depOrder
         if !oleans then
           return false
+        unlinkMirroredOlean (Lean.modToFilePath oleanDir thmMod "olean")
         tryCompileOnDiskModuleIO srcPath thmMod oleanDir
       finally
         searchPathRef.set prev

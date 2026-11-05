@@ -34,6 +34,8 @@ the work description; "human-directed product residual" without a Name.
 
 ## Open (living queue. Drives implement.)
 
+Lake produces Slake before Mathlib. The Slake run keeps debug and trace logs. One Slake process is watched for 32 threads, and every thread state and wchan is quoted.
+
 foldAdmitWorker admits two workers when the queue length is 2 and the ceiling is not holding, refuses a third worker, admits 32 from a queue of 33 against cap 32, and admits none of the short queue while the ceiling is holding.
 
 ### Lean 4.35 leftover
@@ -135,9 +137,29 @@ log. Tolerance stays 1. pairByNearestTimestamp stays.
 
 **Status:** open
 
-**Goal:** Historical pair 2 stays 59760640 versus 56455168. Historical pair 4 stays 16318464 versus 208367616. They stay outside. Do not mark them fixed. Tolerance stays 1. The original ps texts are absent and the memory run fails.
+**Goal:** Historical pair 2 stays 59760640 versus 56455168. Historical pair 4 stays 16318464 versus 208367616. They stay outside. Do not mark them fixed. Tolerance stays 1. The official scheduler logs print MEMORY_RUN_EXIT:1 once. scheduler-run-1.log is 725d8922d64d1c95a640eec91fafb862bd3471909de84c5fd915cf494fbcaa60. scheduler-run-2.log is 71594b098e17e852506f63538820e72ee51cce3a905051bfe2394f9911c86852. The original snapshot text for those two pairs was not remeasured. The 72 ps snapshots named by the older log are a different series.
 
 **Done when:** not this turn. Those pairs are not rewritten.
+
+### Independent monitor series
+
+**Status:** open
+
+**Goal:** Keep memory-run.log as the independent `ps -o pid=,rss=,args=` series, not a byte copy of scheduler-run-1.log. Hollow guards stay in source. This item only proposes replacements.
+
+**Done when:** not this turn. Do not edit SlakeCheckLogCompare.lean or CheckPoolMain.lean for this proposal. Do not set holds=true for 59760640 versus 56455168 or for 16318464 versus 208367616. Tolerance stays 1.
+
+**Quoted from** `/tmp/grok-goal-4a11e76a3421/implementer/scheduler-run-1.log`: pair count is 36. The mean absolute difference in bytes is numerator 757547008 and denominator 36. The maximum absolute difference is 92639232 bytes. The mean absolute difference in percent is numerator 75754700800 and denominator 50131996672. The maximum absolute difference in percent is diff*100=9263923200 and larger*1=1091608576. Concurrency peak is 32 and the average is 591/36. The two peak resident figures are resident_bytes=4741332992 and monitor_bytes=4729413632. Nineteen pairs are outside tolerance. Each quoted cause is same-counted-pids-rss-moved. Historical pair 2 cause is later-block-not-tie-break-winner-scheduler-monitor-bytes-absent. Historical pair 4 cause is earlier-timestamp-tie-break-kept-different-worker-set.
+
+**Proposed replacements, not applied:** hollow-proofs.log sha256 is 6205ad2679c2d1cee094c3917420289b4540f6ecbfa4f095ae7434ad4c7776dd. Its `#guard` lines only restate withinLockedTolerance and do not call historicalCompareDecision. A replacement would call historicalCompareDecision and would leave pair 2 and pair 4 at holds=false. The guards named there are SlakeCheckLogCompare.lean lines 631, 639, 647, 850, 858, 870, and 1689, and CheckPoolMain.lean line 2036.
+
+**Primary paths:** `/tmp/grok-goal-4a11e76a3421/implementer/memory-run.log`; `/tmp/grok-goal-4a11e76a3421/implementer/preserve-monitor-series-20261103-memory-run.log`; `RESIDUAL-systems.md`.
+
+### Same counted RSS stays outside
+
+The installed memory-run.log sha256 `f38cae383f7f177071878d71bacbd1de4d81f27ed9685b3242e2ccae857e7b69` contains 22 OUTSIDE pairs caused by same-counted-pids-rss-moved. Those pairs stay outside the 1 percent tolerance because the two readings of the same counted pids differ by more than that tolerance. MEMORY_RUN_EXIT stays 1. The tolerance is not widened. The ceiling integer stays 192000000000. The next measurement change is a reader that does not treat a later RSS of the same pids as a second pair inside tolerance, with a #guard on the full sums.
+
+The installed memory-run.log is not a closed gate for CheckPoolMain sha256 `7a2bed0aca98a6a7ae7c32d6d0b42053621876498ca5c499f3cd0dce3eebd313`. memory-run.log sha256 `f38cae383f7f177071878d71bacbd1de4d81f27ed9685b3242e2ccae857e7b69` cites the older CheckPoolMain hash `0d9364c3b58a67ad7f02df738a7a2a7913f6b5bdd5337482d94c5a4609814c84`. The live file is `7a2bed0aca98a6a7ae7c32d6d0b42053621876498ca5c499f3cd0dce3eebd313`. The measurement lines would not change, so the 33-module scheduler was not re-run. MEMORY_RUN_EXIT stays 1. The still-outside pairs are historical pair 2 (59760640 vs 56455168), historical pair 4 (16318464 vs 208367616), and the 22 `same-counted-pids-rss-moved` lines.
 
 ## Deferred (held with reason)
 

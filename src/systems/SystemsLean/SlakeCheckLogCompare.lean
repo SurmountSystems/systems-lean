@@ -684,6 +684,42 @@ def historicalUnscoredCause (row : HistoricalCompare) : Option String :=
     else
       some "worker-set-not-in-evidence"
 
+/-- One historical comparison after the cause is known.
+    `scored` is true for a same-set selected pair, and for a row whose cause
+    is one of the two reproduced historical causes.
+    `failsRun` is true for those two causes when the bytes are outside
+    tolerance 1 and there is no real remeasure.
+    An unscored row fails only when the bytes are outside tolerance 1.
+    Tolerance stays 1. This does not mark the raw numbers inside. -/
+structure HistoricalDecision where
+  scored : Bool
+  cause : Option String
+  failsRun : Bool
+  deriving Repr, BEq, DecidableEq
+
+/-- Pair 2 and pair 4 carry these causes. A scored row with one of them
+    fails the memory run when the bytes are outside tolerance and the
+    original ps text is missing, so there is no real remeasure. -/
+def reproducedHistoricalCause (cause : String) : Bool :=
+  cause == "later-block-not-tie-break-winner-scheduler-monitor-bytes-absent" ||
+    cause == "earlier-timestamp-tie-break-kept-different-worker-set"
+
+/-- The historical-compare decision. Pair 2 and pair 4 are scored with the
+    cause `historicalUnscoredCause` already returns. An outside pair with
+    that cause and no real remeasure sets `failsRun`. A different cause
+    stays unscored, and outside bytes still fail. A same-set selected pair
+    has no cause; outside bytes still fail. -/
+def historicalCompareDecision (row : HistoricalCompare) : HistoricalDecision :=
+  let outside := !withinLockedTolerance row.schedulerBytes row.monitorBytes
+  match historicalUnscoredCause row with
+  | some cause =>
+    if reproducedHistoricalCause cause then
+      { scored := true, cause := some cause, failsRun := outside }
+    else
+      { scored := false, cause := some cause, failsRun := outside }
+  | none =>
+    { scored := true, cause := none, failsRun := outside }
+
 /-- Pair 2. Scheduler SAMPLE resident_bytes=56455168 has monitor_bytes=absent.
     59760640 is the later same-second block, (15864 + 42496) * 1024.
     That block was not the tie-break winner.
@@ -708,6 +744,16 @@ def historicalPair4Compare : HistoricalCompare :=
     selectedMonitorBlock := true
     sameWorkerSet := some false }
 
+/-- Outside readings 16719872 and 0. The block was selected and the monitor
+    field is absent, so the cause is scheduler-monitor-bytes-absent.
+    That is not one of the two reproduced historical causes. No ps text is invented. -/
+def historicalUnscoredOutsideWitness : HistoricalCompare :=
+  { schedulerBytes := 16719872
+    monitorBytes := 0
+    schedulerMonitorAbsent := true
+    selectedMonitorBlock := true
+    sameWorkerSet := none }
+
 /-- Same-set selected pair. This is not historical pair 2 or pair 4. -/
 def historicalInsideCompare : HistoricalCompare :=
   { schedulerBytes := 208367616
@@ -716,21 +762,22 @@ def historicalInsideCompare : HistoricalCompare :=
     selectedMonitorBlock := true
     sameWorkerSet := some true }
 
-/-- Log line for one unscored historical comparison. The raw numbers stay outside. -/
+/-- Log line for one historical comparison. The raw numbers stay outside.
+    `scored` and `cause` come from `historicalCompareDecision`.
+    A reproduced cause prints `scored=true` and does not mark the bytes inside. -/
 def historicalUnscoredLine (label : String) (left right : Nat) (row : HistoricalCompare) : String :=
   let diff := absDiffBytes left right
   let larger := Nat.max left right
   let tol := memoryCompareToleranceNumber
+  let decision := historicalCompareDecision row
   let holdsText := if withinLockedTolerance left right then "true" else "false"
-  let scoredText :=
-    match historicalScoredWholeTree row with
-    | some _ => "true"
-    | none => "false"
+  let scoredText := if decision.scored then "true" else "false"
   let causeText :=
-    match historicalUnscoredCause row with
+    match decision.cause with
     | some cause => cause
     | none => "scored"
-  s!"UNSCORED {label}={left},{right} diff*100={diff * 100} " ++
+  let kind := if decision.scored then "SCORED" else "UNSCORED"
+  s!"{kind} {label}={left},{right} diff*100={diff * 100} " ++
     s!"larger*{tol}={larger * tol} holds={holdsText} scored={scoredText} cause={causeText}\n"
 
 -- guard_historical_pair2_pair4_unscored_raw_outside
@@ -755,11 +802,48 @@ def historicalUnscoredLine (label : String) (left right : Nat) (row : Historical
     historicalUnscoredCause historicalInsideCompare == none &&
     withinLockedTolerance 208367616 207237120 == true &&
     ((historicalUnscoredLine "pair2" 59760640 56455168 historicalPair2Compare).splitOn
-        "scored=false cause=later-block-not-tie-break-winner-scheduler-monitor-bytes-absent").length ==
+        "scored=true cause=later-block-not-tie-break-winner-scheduler-monitor-bytes-absent").length ==
       2 &&
     ((historicalUnscoredLine "pair4" 16318464 208367616 historicalPair4Compare).splitOn
-        "scored=false cause=earlier-timestamp-tie-break-kept-different-worker-set").length ==
+        "scored=true cause=earlier-timestamp-tie-break-kept-different-worker-set").length ==
       2
+
+-- guard_historical_compare_decision_scores_pair2_and_pair4
+-- The decision function is historicalCompareDecision. Pair 2 and pair 4
+-- reproduce the two causes and print scored=true.
+-- Both are outside tolerance and have no real remeasure, so failsRun is true.
+-- holds stays false. Tolerance stays 1.
+-- An outside row whose cause is not one of those two stays unscored and fails.
+-- The same-set inside pair is scored with no cause and does not fail.
+#guard
+  let pair2 := historicalCompareDecision historicalPair2Compare
+  let pair4 := historicalCompareDecision historicalPair4Compare
+  let witness := historicalCompareDecision historicalUnscoredOutsideWitness
+  let inside := historicalCompareDecision historicalInsideCompare
+  pair2.scored == true &&
+    pair2.failsRun == true &&
+    pair2.cause ==
+      some "later-block-not-tie-break-winner-scheduler-monitor-bytes-absent" &&
+    pair4.scored == true &&
+    pair4.failsRun == true &&
+    pair4.cause ==
+      some "earlier-timestamp-tie-break-kept-different-worker-set" &&
+    withinLockedTolerance historicalPair2Compare.monitorBytes
+        historicalPair2Compare.schedulerBytes == false &&
+    withinLockedTolerance historicalPair4Compare.schedulerBytes
+        historicalPair4Compare.monitorBytes == false &&
+    historicalPair2Compare.monitorBytes == 59760640 &&
+    historicalPair2Compare.schedulerBytes == 56455168 &&
+    historicalPair4Compare.schedulerBytes == 16318464 &&
+    historicalPair4Compare.monitorBytes == 208367616 &&
+    witness.scored == false &&
+    witness.failsRun == true &&
+    witness.cause == some "scheduler-monitor-bytes-absent" &&
+    withinLockedTolerance 16719872 0 == false &&
+    inside.scored == true &&
+    inside.cause == none &&
+    inside.failsRun == false &&
+    memoryCompareToleranceNumber == 1
 
 -- Outside pair 1. Scheduler bytes 16719872. Independent bytes 0.
 -- 16719872 - 0 = 16719872

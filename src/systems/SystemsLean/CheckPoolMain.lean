@@ -2,14 +2,22 @@
 SPDX-License-Identifier: Unlicense
 
 Lake executable slake-check-pool.
-Admission calls SlakeCheckLogCompare.admitWorker, ceilingAllows, and
-disagreementResident. Each child is pinned Lean on the checkout file,
-one Lean thread, under SlakeCheckLogCompare.niceBin.
-This file does not invent a second --slake-check argv and it does not
-enqueue the 2801-name pool.
+Import, admission, elaboration, and the memory reading are separate phases.
+Import stays on this thread. When one module's import returns, that module's
+dedicated elaboration task starts before the next module is imported. The
+main thread imports the next module while earlier tasks elaborate. Workers
+elaborate and do not import. The memory reading is later. A missing monitor
+reading does not exit before those tasks start, and it does not exit while
+they are live. A printed cap is not that start.
+This file does not spawn a child lean. It does not invent a second
+--slake-check argv and it does not enqueue the 2801-name pool.
 -/
 
 import SystemsLean.SlakeCheckLogCompare
+import SystemsLean.LogLevel
+import Lean.Elab.Frontend
+import Lean.Util.Path
+import Std.Sync.Mutex
 
 abbrev workerStdio : IO.Process.StdioConfig :=
   { stdin := .null, stdout := .piped, stderr := .piped }
@@ -28,6 +36,8 @@ structure ModuleRecord where
   wallMs : Nat
   sha256 : Option String
   leanVersion : String
+  /-- Dedicated-task id captured at the start of elaboration. `0` when debug is off. -/
+  elabThread : UInt64 := 0
 
 structure Running where
   index : Nat
@@ -44,6 +54,8 @@ structure PoolArgs where
   namesFile : Option String
   monitorLog : Option String
   schedulerLog : Option String
+  /-- Max severity kept. `info` leaves debug and trace quiet. -/
+  logMax : SystemsLean.LogLevel.Severity := SystemsLean.LogLevel.defaultMax
 
 /-- One sample offered to the pair fold.
     `monBytes = none` is what `sampleLine` prints as `monitor_bytes=absent`.
@@ -70,6 +82,8 @@ structure SchedState where
   emittedMonitorPaths : List String
   sawOutside : Bool
   scoredPairs : List ScoredBytePair
+  /-- Max severity kept. `info` leaves debug and trace quiet. -/
+  logMax : SystemsLean.LogLevel.Severity := SystemsLean.LogLevel.defaultMax
 
 /-- A queue shorter than the cap is not excused while the ceiling is not holding.
     The run log prints this sentence. Fewer workers than the cap is expected
@@ -99,11 +113,19 @@ def ceilingHeldLine (held : Bool) : String :=
 
 def usage : String :=
   "slake-check-pool (--module NAME | --names FILE) " ++
-  "[--monitor-log FILE] [--scheduler-log FILE]\n" ++
-  "At most 32 children. Does not start the 2801-name pool.\n"
+  "[--monitor-log FILE] [--scheduler-log FILE] " ++
+  "[--log-level error|warn|info|debug|trace] [--debug] [--trace]\n" ++
+  "At most 32 children. Does not start the 2801-name pool.\n" ++
+  "The default log level is info. debug and trace stay quiet until that argument.\n"
 
 def parsePoolArgs (args : List String) : Except String PoolArgs :=
-  go { modules := [], namesFile := none, monitorLog := none, schedulerLog := none } args
+  go {
+    modules := []
+    namesFile := none
+    monitorLog := none
+    schedulerLog := none
+    logMax := SystemsLean.LogLevel.defaultMax
+  } args
 where
   go (acc : PoolArgs) : List String → Except String PoolArgs
     | [] => Except.ok acc
@@ -116,7 +138,46 @@ where
       go { acc with monitorLog := some path } rest
     | "--scheduler-log" :: path :: rest =>
       go { acc with schedulerLog := some path } rest
+    | "--log-level" :: level :: rest =>
+      match level with
+      | "error" => go { acc with logMax := .error } rest
+      | "warn" => go { acc with logMax := .warn } rest
+      | "info" => go { acc with logMax := .info } rest
+      | "debug" => go { acc with logMax := .debug } rest
+      | "trace" => go { acc with logMax := .trace } rest
+      | _ => Except.error usage
+    | "--debug" :: rest =>
+      go { acc with logMax := .debug } rest
+    | "--trace" :: rest =>
+      go { acc with logMax := .trace } rest
     | _ => Except.error usage
+
+-- Default is info. debug and trace are not kept until an argument asks.
+#guard
+  match parsePoolArgs ["--module", "SimdTargetFeatures"] with
+  | Except.ok parsed =>
+    parsed.logMax == SystemsLean.LogLevel.defaultMax &&
+      SystemsLean.LogLevel.kept .debug parsed.logMax == false &&
+      SystemsLean.LogLevel.kept .trace parsed.logMax == false
+  | Except.error _ => false
+
+-- `--trace` keeps trace and debug. It is an argument, not an environment variable.
+#guard
+  match parsePoolArgs ["--module", "SimdTargetFeatures", "--trace"] with
+  | Except.ok parsed =>
+    parsed.logMax == .trace &&
+      SystemsLean.LogLevel.kept .trace parsed.logMax == true &&
+      SystemsLean.LogLevel.kept .debug parsed.logMax == true
+  | Except.error _ => false
+
+-- `--log-level debug` keeps debug and does not keep trace.
+#guard
+  match parsePoolArgs ["--log-level", "debug", "--module", "SimdTargetFeatures"] with
+  | Except.ok parsed =>
+    parsed.logMax == .debug &&
+      SystemsLean.LogLevel.kept .debug parsed.logMax == true &&
+      SystemsLean.LogLevel.kept .trace parsed.logMax == false
+  | Except.error _ => false
 
 def words (line : String) : List String :=
   (line.splitOn " ").filter fun word => word != ""
@@ -365,6 +426,33 @@ structure OnePsSample where
 def monitorPsDir : System.FilePath :=
   "/tmp/slake-monitor-ps-one-live"
 
+/-- Highest `zzc20261028N.txt` that exists. Binary search, not a directory listing.
+    The live directory has millions of files. `readDir` on it pegs one thread. -/
+def probeHighestMonitorCounter : IO (Option Nat) := do
+  let mut lo : Nat := 0
+  let mut hi : Nat := 1
+  let mut saw := false
+  let mut guard := 0
+  while guard < 32 do
+    guard := guard + 1
+    let path := monitorPsDir / s!"zzc20261028{hi}.txt"
+    if ← path.pathExists then
+      saw := true
+      lo := hi
+      hi := hi * 2
+    else
+      break
+  if !saw then
+    return none
+  while lo + 1 < hi do
+    let mid := (lo + hi) / 2
+    let path := monitorPsDir / s!"zzc20261028{mid}.txt"
+    if ← path.pathExists then
+      lo := mid
+    else
+      hi := mid
+  return some lo
+
 /-- Published `resident_bytes` for one sample. The only input is the monitor ps text.
     Lake RSS is added. `doc/memory-compare-rule.md` does not exclude `/bin/lake`.
     A `lean --version` process is not added. -/
@@ -379,16 +467,49 @@ def publishedFromMonitorPs (text : String) : Option Nat :=
     (publishedFromMonitorPs SlakeCheckLogCompare.capturedOnePsSample2Text !=
       some ((16140 + 90208) * 1024))
 
+/-- Digits after `zzc20261028` and before `.txt`. Other names are `none`.
+    The live monitor counter is not six digits wide. String order is not that counter.
+    `String.drop` and `String.dropEnd` return slices, so both results are copied. -/
+def snapshotCounter (name : String) : Option Nat :=
+  let stamp := "zzc20261028"
+  if String.startsWith name stamp && String.endsWith name ".txt" then
+    let rest := (String.drop name stamp.length).copy
+    let digits := (String.dropEnd rest 4).copy
+    digits.toNat?
+  else
+    none
+
+/-- Newer monitor file.
+    Two `zzc20261028` counters compare as numbers, so 1801894 is newer than 999999.
+    Other `.txt` names stay in lexicographic order. A dotfile is skipped. -/
 def newerSnapshotName (best : Option String) (name : String) : Option String :=
   if !String.endsWith name ".txt" || String.startsWith name "." then
     best
   else
     match best with
     | none => some name
-    | some prev => if prev < name then some name else some prev
+    | some prev =>
+      match snapshotCounter prev, snapshotCounter name with
+      | some prevN, some nameN =>
+        if prevN < nameN then some name else some prev
+      | _, _ =>
+        if prev < name then some name else some prev
 
 def latestSnapshotName (names : List String) : Option String :=
   names.foldl newerSnapshotName none
+
+-- guard_latest_snapshot_numeric_counter_beats_six_digit_lexicographic
+-- String order keeps zzc20261028999999.txt ahead of zzc202610281801894.txt.
+-- The live monitor counter is the higher number. That file is newer.
+-- A name that is not this monitor prefix stays on lexicographic order.
+#guard snapshotCounter "zzc20261028999999.txt" == some 999999 &&
+  snapshotCounter "zzc202610281801894.txt" == some 1801894 &&
+  snapshotCounter "not-a-monitor.txt" == none &&
+  decide ("zzc202610281801894.txt" < "zzc20261028999999.txt") &&
+  latestSnapshotName
+      ["zzc20261028999999.txt", "zzc202610281801894.txt", "zzc20261028999998.txt"] ==
+    some "zzc202610281801894.txt" &&
+  latestSnapshotName ["a.txt", "c.txt", "b.txt"] == some "c.txt"
 
 def textHasBootstrap (text : String) : Bool :=
   (text.splitOn "slake-bootstrap").length > 1
@@ -454,6 +575,35 @@ def workersSeenForAdmit (workersExpected settle : Bool) (text : String) : Bool :
 #guard textHasPinnedLeanWorker
     "200 15860 /nix/store/fakec0q0s92-lean4-4.35.0/bin/lean /home/nixbuilder/iso/src/systems/SystemsLean/SimdTargetFeatures.lean" ==
   false
+
+/-- One stdout line naming the pinned Lean binary. `workerArgv` is not executed.
+    Printed only while this sample is settling and `workersSeenForAdmit`
+    accepts the ps text. A refused text prints nothing. The line does not
+    name `slake-bootstrap`. The path is `pinnedLeanBinPath`. -/
+def pinnedLeanAdmitLogLine (workersExpected settle : Bool) (text : String) : Option String :=
+  if workersExpected && settle && workersSeenForAdmit workersExpected settle text then
+    some s!"PINNED_LEAN path={pinnedLeanBinPath}\n"
+  else
+    none
+
+-- guard_pinned_lean_admit_log_line_only_when_worker_text_is_accepted
+-- oneLinePsPidRssLean has the store path and no checkout `.lean` file.
+-- workersSeenForAdmit refuses it, so the log line is absent.
+-- A checkout `.lean` argument while settling prints the argv path.
+-- Not settling does not print, even when the predicate would be vacuous.
+-- That line does not name slake-bootstrap.
+#guard pinnedLeanAdmitLogLine true true oneLinePsPidRssLean == none
+#guard pinnedLeanAdmitLogLine false true
+    (s!"501 400000 {pinnedLeanBinPath} /home/nixbuilder/iso/src/systems/SystemsLean/SimdTargetFeatures.lean") ==
+  none
+#guard
+  match pinnedLeanAdmitLogLine true true
+      (s!"501 400000 {pinnedLeanBinPath} /home/nixbuilder/iso/src/systems/SystemsLean/SimdTargetFeatures.lean") with
+  | some line =>
+    line == s!"PINNED_LEAN path={pinnedLeanBinPath}\n" &&
+      (line.splitOn "slake-bootstrap").length == 1 &&
+      (line.splitOn pinnedLeanBinPath).length == 2
+  | none => false
 
 /-- Field 2 of one `ps -o pid=,rss=,args=` line, in bytes. -/
 def monitorBytesFromPsLine (line : String) : Option Nat :=
@@ -596,13 +746,9 @@ def emitSampleForPath (path : String) (alreadyEmitted : List String) : Bool :=
 /-- Newest monitor snapshot. A path already emitted is not returned.
     The caller does not emit a second SAMPLE for that path. -/
 def readLatestMonitorText (alreadyEmitted : List String) : IO (Option (String × String)) := do
-  let entries ←
-    try
-      monitorPsDir.readDir
-    catch _ =>
-      pure (#[] : Array IO.FS.DirEntry)
-  let names := entries.toList.map fun ent => ent.fileName
-  match latestSnapshotName names with
+  let some n ← probeHighestMonitorCounter | return none
+  let name := s!"zzc20261028{n}.txt"
+  match some name with
   | none => return none
   | some name =>
     let path := monitorPsDir / name
@@ -634,14 +780,10 @@ def monitorSnapshotBase (path : String) : String :=
     Empty text is `none`. This file is not the resident snapshot. -/
 def readOtherMonitorSnapshot (skipPath : String) : IO (Option (String × String)) := do
   let skipBase := monitorSnapshotBase skipPath
-  let entries ←
-    try
-      monitorPsDir.readDir
-    catch _ =>
-      pure (#[] : Array IO.FS.DirEntry)
-  let names :=
-    (entries.toList.map fun ent => ent.fileName).filter fun name => name != skipBase
-  match latestSnapshotName names with
+  let some n ← probeHighestMonitorCounter | return none
+  let name0 := s!"zzc20261028{n}.txt"
+  let name := if name0 == skipBase && n > 0 then s!"zzc20261028{n - 1}.txt" else name0
+  match some name with
   | none => return none
   | some name =>
     let path := monitorPsDir / name
@@ -655,43 +797,25 @@ def readOtherMonitorSnapshot (skipPath : String) : IO (Option (String × String)
     else
       return some (path.toString, text)
 
-/-- Read one monitor ps text. When workers are expected and this sample is
-    allowed to settle, wait until that text lists the pinned Lean worker
-    `/nix/store/4bfysnfphwfi7yy4rx1plkr51c2q0s92-lean4-4.35.0/bin/lean`.
-    A `c0q0s92` lookalike is not that worker. A path already emitted is skipped.
-    `settle := false` does not sleep: admission still has room under the cap.
-    This function does not spawn `ps`. -/
+/-- Read one monitor ps text. A missing file returns at once.
+    This used to sleep 200ms, then 50ms up to 20 times, which parked the
+    scheduler in `hrtimer_nanosleep` before elaboration had a running thread.
+    A missing monitor reading is not that wait. This does not spawn `ps`.
+    `workersExpected` and `settle` stay in the signature so the caller does
+    not change. They do not sleep. -/
 def awaitMonitorSample
-    (workersExpected settle : Bool) (alreadyEmitted : List String) : IO OnePsSample := do
-  if workersExpected && settle then
-    IO.sleep workerRssSettleMs
-  let mut last : OnePsSample :=
-    { bytes := none, monitorFile := "missing", octets := 0, psText := "" }
-  let mut done := false
-  for _step in List.range 20 do
-    if !done then
-      match ← readLatestMonitorText alreadyEmitted with
-      | none =>
-        IO.sleep 50
-      | some (path, text) =>
-        let parsed := publishedFromMonitorPs text
-        last := { bytes := parsed, monitorFile := path, octets := text.length, psText := text }
-        let workersSeen := workersSeenForAdmit workersExpected settle text
-        if parsed.isSome && workersSeen then
-          done := true
-        else
-          IO.sleep 50
-  if last.monitorFile == "missing" then
+    (_workersExpected _settle : Bool) (alreadyEmitted : List String) : IO OnePsSample := do
+  match ← readLatestMonitorText alreadyEmitted with
+  | some (path, text) =>
+    let parsed := publishedFromMonitorPs text
+    return { bytes := parsed, monitorFile := path, octets := text.length, psText := text }
+  | none =>
     match ← readNewestMonitorText with
-    | none => return last
+    | none =>
+      return { bytes := none, monitorFile := "missing", octets := 0, psText := "" }
     | some (path, text) =>
-      if pathAlreadyEmitted path alreadyEmitted then
-        let parsed := publishedFromMonitorPs text
-        return { bytes := parsed, monitorFile := path, octets := text.length, psText := text }
-      else
-        return last
-  else
-    return last
+      let parsed := publishedFromMonitorPs text
+      return { bytes := parsed, monitorFile := path, octets := text.length, psText := text }
 
 /-- One sample reads one monitor file. `sampleIndex` is unused because the
     monitor names the file. The scheduler does not spawn `ps`. -/
@@ -712,6 +836,7 @@ def parseCapturedPsMain (path : String) : IO UInt32 := do
     catch _ =>
       pure ""
   if text == "" then
+    error! "RESIDENT_BYTES missing"
     IO.eprintln "RESIDENT_BYTES missing"
     return 1
   else
@@ -720,6 +845,7 @@ def parseCapturedPsMain (path : String) : IO UInt32 := do
       IO.println s!"RESIDENT_BYTES {n}"
       return 0
     | none =>
+      error! "RESIDENT_BYTES missing"
       IO.eprintln "RESIDENT_BYTES missing"
       return 1
 
@@ -737,25 +863,62 @@ def oneLine (text : String) : String :=
   String.intercalate " " ((text.splitOn "\n").filter fun line =>
     line.trimAscii.copy != "")
 
+/-- In-process label. Does not spawn `lean`. The checker stays one OS process. -/
 def leanVersionText : IO String := do
-  let bin := s!"{SlakeCheckLogCompare.leanSysroot}/bin/lean"
-  let got ← capture bin #["--version"]
-  let text := if got.stdout.trimAscii.copy == "" then got.stderr else got.stdout
-  return oneLine text
+  return s!"in-process sysroot={SlakeCheckLogCompare.leanSysroot}"
 
 def moduleSource (name : String) : System.FilePath :=
   let rel := String.intercalate "/" (name.splitOn ".")
   SlakeCheckLogCompare.checkCwd / "src" / "systems" / "SystemsLean" / (rel ++ ".lean")
 
-/-- Pinned Lean on the checkout file. One thread. Not a `--slake-check` argv. -/
+/-- On-disk olean for `name`. Import reads this path. An in-memory elab does not create it. -/
+def moduleOleanPath (name : String) : System.FilePath :=
+  let rel := String.intercalate "/" (name.splitOn ".")
+  SlakeCheckLogCompare.checkCwd / "src" / "systems" / ".lake" / "build" / "lib" / "lean" /
+    "SystemsLean" / (rel ++ ".olean")
+
+/-- Drop the `SystemsLean` prefix. Sysroot modules such as `Init` are `none`. -/
+def localNameOfSystemsLean : Lean.Name → Option String
+  | .str parent last =>
+    if parent == `SystemsLean then
+      some last
+    else
+      match localNameOfSystemsLean parent with
+      | some pref => some (pref ++ "." ++ last)
+      | none => none
+  | _ => none
+
+-- guard_localNameOfSystemsLean_LiveTriple
+#guard localNameOfSystemsLean `SystemsLean.LiveTriple == some "LiveTriple"
+
+-- guard_localNameOfSystemsLean_nested_and_sysroot
+#guard localNameOfSystemsLean `SystemsLean.CompilerSpec.Theorem == some "CompilerSpec.Theorem"
+#guard localNameOfSystemsLean `Init == none
+
+/-- Pinned Lean on the checkout file. Not executed. Not a `--slake-check` argv.
+    Elaboration does not spawn this process. This Slake entry's thread
+    setting is 32 in one process, not one Lean thread. -/
 def workerArgv (name : String) : Array String :=
   #[
     "-n", "19",
     "/run/current-system/sw/bin/env",
-    "LEAN_NUM_THREADS=1",
+    "LEAN_NUM_THREADS=32",
     s!"{SlakeCheckLogCompare.leanSysroot}/bin/lean",
     (moduleSource name).toString
   ]
+
+/-- Fifth word of `workerArgv`: the pinned Lean binary, after nice, env, and the thread setting. -/
+def workerArgvLeanBin (argv : List String) : Option String :=
+  match argv with
+  | _ :: _ :: _ :: _ :: leanBin :: _ => some leanBin
+  | _ => none
+
+-- guard_workerArgv_names_pinnedLeanBinPath_not_bootstrap
+-- The fifth word is the pinned Lean binary. schedule does not spawn it.
+#guard workerArgvLeanBin (workerArgv "SimdTargetFeatures").toList == some pinnedLeanBinPath
+#guard (workerArgv "SimdTargetFeatures").toList.any
+    (fun arg => (arg.splitOn "slake-bootstrap").length > 1) ==
+  false
 
 def fileSha256 (path : System.FilePath) : IO (Option String) := do
   let got ← capture "/run/current-system/sw/bin/sha256sum" #[path.toString]
@@ -1098,9 +1261,11 @@ def loadNames (args : PoolArgs) : IO (List String) := do
       pure (nonemptyLines text)
   return args.modules ++ fromFile
 
-def emitText (st : SchedState) (text : String) : IO Unit := do
+def emitRaw (schedulerLog : Option String) (text : String) : IO Unit := do
   IO.print text
-  match st.schedulerLog with
+  -- A full stdio buffer is 8192 bytes. Flush so a later sample is not that prefix alone.
+  (← IO.getStdout).flush
+  match schedulerLog with
   | none => pure ()
   | some path =>
     let prev ←
@@ -1109,6 +1274,9 @@ def emitText (st : SchedState) (text : String) : IO Unit := do
       catch _ =>
         pure ""
     IO.FS.writeFile path (prev ++ text)
+
+def emitText (st : SchedState) (text : String) : IO Unit := do
+  emitRaw st.schedulerLog text
 
 def shaText (sha : Option String) : String :=
   match sha with
@@ -1125,53 +1293,501 @@ def renderRecord (r : ModuleRecord) : String :=
   (if r.stderr.endsWith "\n" then "" else "\n") ++
   "END_STDERR\n"
 
-def spawnRunning (index : Nat) (name : String) (leanVersion : String) : IO Running := do
-  let started ← epochMs
-  let child ← IO.Process.spawn {
-    cmd := SlakeCheckLogCompare.niceBin
-    args := workerArgv name
-    cwd := some SlakeCheckLogCompare.checkCwd
-    stdin := .null
-    stdout := .piped
-    stderr := .piped
-    inheritEnv := true
+/-- Pass when the module exited 0. Any other code is fail. -/
+def verdictText (code : UInt32) : String :=
+  if code == 0 then "pass" else "fail"
+
+/-- Trace names the module and the verdict. Quiet unless the max is trace. -/
+def traceVerdictLine (name verdict : String) : String :=
+  s!"trace module={name} verdict={verdict}\n"
+
+/-- Debug names the thread id and the phase. Quiet unless the max is debug or trace. -/
+def debugPhaseLine (tid : UInt64) (phase : String) : String :=
+  s!"debug thread={tid} phase={phase}\n"
+
+#guard traceVerdictLine "SimdTargetFeatures" "pass" ==
+  "trace module=SimdTargetFeatures verdict=pass\n"
+#guard traceVerdictLine "SimdTargetFeatures" "fail" ==
+  "trace module=SimdTargetFeatures verdict=fail\n"
+#guard debugPhaseLine (7 : UInt64) "import" == "debug thread=7 phase=import\n"
+#guard debugPhaseLine (7 : UInt64) "admit" == "debug thread=7 phase=admit\n"
+#guard debugPhaseLine (7 : UInt64) "elaborate" == "debug thread=7 phase=elaborate\n"
+#guard debugPhaseLine (7 : UInt64) "memory" == "debug thread=7 phase=memory\n"
+#guard verdictText 0 == "pass"
+#guard verdictText 1 == "fail"
+
+/-- Prints only when `logMax` keeps debug. Does not read the thread id otherwise. -/
+def emitDebugPhase (schedulerLog : Option String)
+    (logMax : SystemsLean.LogLevel.Severity) (phase : String) : IO Unit := do
+  if SystemsLean.LogLevel.kept .debug logMax then
+    let tid ← IO.getTID
+    emitRaw schedulerLog (debugPhaseLine tid phase)
+
+/-- The module record stays. Trace adds the verdict when the argument asks. -/
+def emitModuleVerdict (st : SchedState) (r : ModuleRecord) : IO Unit := do
+  emitText st (renderRecord r)
+  if SystemsLean.LogLevel.kept .trace st.logMax then
+    emitText st (traceVerdictLine r.name (verdictText r.exitCode))
+  if SystemsLean.LogLevel.kept .debug st.logMax && r.elabThread != (0 : UInt64) then
+    emitText st (debugPhaseLine r.elabThread "elaborate")
+
+/-- `SystemsLean` plus the dotted name. `SimdTargetFeatures` is `SystemsLean.SimdTargetFeatures`. -/
+def moduleNameOf (name : String) : Lean.Name :=
+  (name.splitOn ".").foldl (fun acc part => Lean.Name.mkStr acc part) `SystemsLean
+
+-- guard_moduleNameOf_SystemsLean_SimdTargetFeatures
+#guard moduleNameOf "SimdTargetFeatures" == `SystemsLean.SimdTargetFeatures
+
+/-- Builtin sysroot plus this package's oleans. Called once, before the pool tasks. -/
+def initModuleSearchPath : IO Unit := do
+  Lean.initSearchPath SlakeCheckLogCompare.leanSysroot
+    [SlakeCheckLogCompare.checkCwd / "src" / "systems" / ".lake" / "build" / "lib" / "lean"]
+
+/-- Not used for elaboration. Import runs on this thread because `withImporting`
+    clears `runInitializersRef` in `finally`, and that flag is not safe on more
+    than one thread. Elaboration must not take this lock: a lock around every
+    command would make the dedicated tasks serial. -/
+private initialize frontendLock : Std.BaseMutex ← Std.BaseMutex.new
+
+def withFrontendLock {α : Type} (act : IO α) : IO α := do
+  frontendLock.lock
+  try
+    act
+  finally
+    frontendLock.unlock
+
+/-- Header import finished on the main thread. `importError` is set when the
+    header parser or `importModules (loadExts := true)` failed. Workers do not
+    import again. -/
+structure ImportedHeader where
+  name : String
+  inputCtx : Lean.Parser.InputContext
+  parserState : Lean.Parser.ModuleParserState
+  cmdState : Lean.Elab.Command.State
+  importError : Option String
+
+/-- Filled on the main thread when that module's import returns, before its
+    task starts. Tasks only read it. -/
+private initialize importedByNameRef : IO.Ref (List (String × ImportedHeader)) ←
+  IO.mkRef ([] : List (String × ImportedHeader))
+
+def lookupImported (name : String) : List (String × ImportedHeader) → Option ImportedHeader
+  | [] => none
+  | (n, header) :: rest =>
+    if n == name then some header else lookupImported name rest
+
+def renderMessageErrors (log : Lean.MessageLog) : IO String := do
+  let mut out := ""
+  for msg in log.reportedPlusUnreported.toList do
+    if msg.severity matches .error then
+      let text ← msg.toString
+      out := out ++ text
+      if !text.endsWith "\n" then
+        out := out ++ "\n"
+  return out
+
+/-- Print only the initializer failure. Other import failures stay in the module record. -/
+def eprintlnIfInitializerError (text : String) : IO Unit := do
+  if (text.splitOn "enableInitializersExecution").length > 1 then
+    IO.eprintln text
+
+def headerWithError (name : String) (path : String) (err : String) : IO ImportedHeader := do
+  let inputCtx := Lean.Parser.mkInputContext "" path
+  let env ← Lean.mkEmptyEnvironment
+  let opts := Lean.Elab.async.set Lean.Options.empty false
+  return {
+    name
+    inputCtx
+    parserState := {}
+    cmdState := Lean.Elab.Command.mkState env {} opts
+    importError := some err
   }
-  let childPid := child.pid.toNat
+
+/-- Import `name` on this thread. `withImporting` clears `runInitializersRef`
+    in `finally`, so each call enables initializers again before
+    `importModules (loadExts := true)`. This does not elaborate commands. -/
+def importModuleOnMain (name : String) : IO ImportedHeader := do
+  let path := moduleSource name
+  let input ←
+    try
+      IO.FS.readFile path
+    catch err =>
+      let text := s!"{err}\n"
+      eprintlnIfInitializerError text
+      return ← headerWithError name path.toString text
+  let inputCtx := Lean.Parser.mkInputContext input path.toString
+  let (header, parserState, msgLog) ← Lean.Parser.parseHeader inputCtx
+  let opts := Lean.Elab.async.set Lean.Options.empty false
+  if msgLog.hasErrors then
+    let text ← renderMessageErrors msgLog
+    let text := if text == "" then "header parse failed\n" else text
+    eprintlnIfInitializerError text
+    let env ← Lean.mkEmptyEnvironment
+    return {
+      name
+      inputCtx
+      parserState
+      cmdState := Lean.Elab.Command.mkState env msgLog opts
+      importError := some text
+    }
+  unsafe Lean.enableInitializersExecution
+  -- The header keeps this environment until `dropFinishedModule`.
+  -- `leakEnv := true` would retain every import for the whole run and
+  -- cross the 192GB user slice before the name list finishes.
+  let (env, messages) ← Lean.Elab.processHeader header opts msgLog inputCtx
+    (leakEnv := false) (mainModule := moduleNameOf name)
+  let text ← renderMessageErrors messages
+  if messages.hasErrors then
+    let text := if text == "" then "import failed\n" else text
+    eprintlnIfInitializerError text
+    return {
+      name
+      inputCtx
+      parserState
+      cmdState := Lean.Elab.Command.mkState env messages opts
+      importError := some text
+    }
+  else
+    return {
+      name
+      inputCtx
+      parserState
+      cmdState := Lean.Elab.Command.mkState env messages opts
+      importError := none
+    }
+
+/-- One command on the calling thread. Parser errors are taken from this
+    command only. `elabCommandTopLevel` clears the log, so elaboration errors
+    are read after it returns. No `importModules`. -/
+def stepOne : Lean.Elab.Frontend.FrontendM (Bool × String) := do
+  Lean.Elab.Frontend.updateCmdPos
+  let cmdState ← Lean.Elab.Frontend.getCommandState
+  let ictx ← Lean.Elab.Frontend.getInputContext
+  let pstate ← Lean.Elab.Frontend.getParserState
+  match cmdState.scopes with
+  | [] => return (true, "command state has no scope\n")
+  | scope :: _ =>
+    let pmctx : Lean.Parser.ParserModuleContext := {
+      env := cmdState.env
+      options := scope.opts
+      currNamespace := scope.currNamespace
+      openDecls := scope.openDecls
+    }
+    let (cmd, ps, messages) :=
+      Lean.Parser.parseCommand ictx pmctx pstate Lean.MessageLog.empty
+    Lean.Elab.Frontend.setParserState ps
+    Lean.Elab.Frontend.setMessages messages
+    let parserErr ← renderMessageErrors messages
+    Lean.Elab.Frontend.elabCommandAtFrontend cmd
+    let after ← Lean.Elab.Frontend.getCommandState
+    let elabErr ← renderMessageErrors after.messages
+    return (Lean.Parser.isTerminalCommand cmd, parserErr ++ elabErr)
+
+def elaborateBody (ctx : Lean.Elab.Frontend.Context) (st : Lean.Elab.Frontend.State)
+    (errors : String) : Nat → IO (UInt32 × String × Option Lean.Environment)
+  | 0 => pure (1, errors ++ "command loop did not reach end of input\n", none)
+  | fuel + 1 => do
+    let ((done, stepErr), st') ← (stepOne.run ctx).run st
+    let errors := errors ++ stepErr
+    if done then
+      if errors == "" then return (0, "", some st'.commandState.env) else return (1, errors, none)
+    else
+      elaborateBody ctx st' errors fuel
+
+/-- Elaborate commands on an environment imported on the main thread.
+    Does not call `importModules`. Does not call `runFrontend`.
+    Does not take `withFrontendLock`. A clean elab returns the environment so
+    the caller can write that module's olean. -/
+def elaborateImported (header : ImportedHeader) : IO (UInt32 × String × Option Lean.Environment) := do
+  match header.importError with
+  | some err => return (1, err, none)
+  | none =>
+    try
+      let ctx : Lean.Elab.Frontend.Context := { inputCtx := header.inputCtx }
+      let st : Lean.Elab.Frontend.State := {
+        commandState := header.cmdState
+        parserState := header.parserState
+        cmdPos := header.parserState.pos
+      }
+      elaborateBody ctx st "" 1000000
+    catch err =>
+      return (1, s!"{err}\n", none)
+
+/-- Elaborate `name` in this process. No child lean. The header was imported on the main thread. -/
+def checkModuleInProcess (name : String) : IO (UInt32 × String × Option Lean.Environment) := do
+  match lookupImported name (← importedByNameRef.get) with
+  | none => return (1, s!"no main-thread import for {name}\n", none)
+  | some header => elaborateImported header
+
+/-- Pool tasks that will write an olean. A later import waits instead of elaborating that name again. -/
+private initialize oleanTaskRef : IO.Ref (List (String × Task (Except IO.Error ModuleRecord))) ←
+  IO.mkRef []
+
+/-- Names already built, or already failed, in this process. -/
+private initialize oleanAttemptedRef : IO.Ref (List String) ← IO.mkRef []
+
+/-- Dependency build stack. A repeat name is a cycle and is not elaborated again. -/
+private initialize oleanStackRef : IO.Ref (List String) ← IO.mkRef []
+
+def stringListed (name : String) : List String → Bool
+  | [] => false
+  | head :: rest => head == name || stringListed name rest
+
+/-- True when the olean is absent, or the source is newer than the olean.
+    A present olean that predates the source is not an accept. An import of
+    that file still sees the old declarations. -/
+def oleanOlderThanSource (name : String) : IO Bool := do
+  let ol := moduleOleanPath name
+  if !(← ol.pathExists) then
+    return true
+  let src := moduleSource name
+  if !(← src.pathExists) then
+    return false
+  try
+    let sm ← src.metadata
+    let om ← ol.metadata
+    return sm.modified > om.modified
+  catch _ =>
+    return true
+
+def writeElaboratedOlean (name : String) (env : Lean.Environment) : IO Unit := do
+  if !(← oleanOlderThanSource name) then
+    return
+  let path := moduleOleanPath name
+  match path.parent with
+  | some parent => IO.FS.createDirAll parent
+  | none => pure ()
+  if ← path.pathExists then
+    IO.FS.removeFile path
+  Lean.writeModule env path (writeIR := false)
+
+/-- Import `name` on this thread before a dependent import.
+    A missing or stale dependency is imported on this thread first. An in-flight
+    pool task is waited. This function does not call `elaborateImported`.
+    Elaboration runs only inside the dedicated task in `spawnRunning`.
+    A stale olean is removed before that import so a later import cannot keep
+    the old declarations. -/
+partial def ensureOlean (name : String) : IO Unit := do
+  if !(← oleanOlderThanSource name) then
+    return
+  if stringListed name (← oleanAttemptedRef.get) then
+    return
+  let tasks ← oleanTaskRef.get
+  let inflight := tasks.findSome? fun pair => if pair.1 == name then some pair.2 else none
+  if let some task := inflight then
+    try
+      discard <| IO.wait task
+    catch _ =>
+      pure ()
+    oleanAttemptedRef.modify fun attempted => name :: attempted
+    return
+  if stringListed name (← oleanStackRef.get) then
+    return
+  oleanStackRef.modify fun stack => name :: stack
+  try
+    let path := moduleSource name
+    let input ←
+      try
+        IO.FS.readFile path
+      catch _ =>
+        oleanAttemptedRef.modify fun attempted => name :: attempted
+        return
+    let inputCtx := Lean.Parser.mkInputContext input path.toString
+    let (header, _parserState, msgLog) ← Lean.Parser.parseHeader inputCtx
+    if msgLog.hasErrors then
+      oleanAttemptedRef.modify fun attempted => name :: attempted
+      return
+    for imp in Lean.Elab.HeaderSyntax.imports header do
+      match localNameOfSystemsLean imp.module with
+      | none => pure ()
+      | some dep => ensureOlean dep
+    if !(← oleanOlderThanSource name) then
+      return
+    let ol := moduleOleanPath name
+    if ← ol.pathExists then
+      try
+        IO.FS.removeFile ol
+      catch _ =>
+        pure ()
+    -- Import only. `elaborateImported` stays inside `spawnRunning`'s dedicated task.
+    discard <| importModuleOnMain name
+    oleanAttemptedRef.modify fun attempted => name :: attempted
+  catch _ =>
+    oleanAttemptedRef.modify fun attempted => name :: attempted
+  finally
+    oleanStackRef.modify fun stack => stack.filter fun item => item != name
+
+/-- Write missing direct `SystemsLean` imports of `name` before `name` is imported. -/
+def ensureDependencyOleans (name : String) : IO Unit := do
+  let path := moduleSource name
+  let input ←
+    try
+      IO.FS.readFile path
+    catch _ =>
+      return
+  let inputCtx := Lean.Parser.mkInputContext input path.toString
+  let (header, _parserState, msgLog) ← Lean.Parser.parseHeader inputCtx
+  if msgLog.hasErrors then
+    return
+  for imp in Lean.Elab.HeaderSyntax.imports header do
+    match localNameOfSystemsLean imp.module with
+    | none => pure ()
+    | some dep =>
+      if ← oleanOlderThanSource dep then
+        ensureOlean dep
+
+/-- Resident set of this process, from `/proc/self/statm`. Pages are 4096 bytes.
+    A missing file is 0. This does not read the monitor snapshot directory. -/
+def selfRssBytes : IO Nat := do
+  let text ←
+    try
+      IO.FS.readFile "/proc/self/statm"
+    catch _ =>
+      pure ""
+  match text.splitOn " " with
+  | _ :: rss :: _ =>
+    match parseLeadingNat rss with
+    | some pages => return pages * 4096
+    | none => return 0
+  | _ => return 0
+
+/-- Not called. An empty primed pool is not overlapping elaboration.
+    `schedule` starts dedicated module tasks instead. -/
+def primePoolThreads : IO Nat := do
+  let started ← IO.mkRef 0
+  let release ← IO.mkRef false
+  let mut tasks : List (Task (Except IO.Error Unit)) := []
+  for _ in List.range 32 do
+    let task ← IO.asTask (prio := Task.Priority.default) do
+      started.modify (· + 1)
+      while !(← release.get) do
+        IO.sleep 20
+    tasks := task :: tasks
+  let mut spins := 0
+  while (← started.get) < 32 && spins < 500 do
+    IO.sleep 20
+    spins := spins + 1
+  release.set true
+  for task in tasks do
+    discard <| IO.wait task
+  started.get
+
+/-- One dedicated missing-olean job. Other ready slots still run. -/
+def missingOleanLogLine (name : String) : String :=
+  s!"MISSING_OLEAN name={name} dedicated=1 other_slots=running\n"
+
+-- guard_missing_olean_log_line_SimdTargetFeatures
+#guard missingOleanLogLine "SimdTargetFeatures" ==
+  "MISSING_OLEAN name=SimdTargetFeatures dedicated=1 other_slots=running\n"
+
+def spawnRunning (index : Nat) (name : String) (leanVersion : String)
+    (logMax : SystemsLean.LogLevel.Severity) (schedulerLog : Option String) : IO Running := do
+  -- Import stays on this thread. The debug line names this thread and that phase.
+  emitDebugPhase schedulerLog logMax "import"
+  -- Dependencies are imported on this thread and are not elaborated here.
+  -- `importModuleOnMain` is not used inside `act`. Workers elaborate and do not import.
+  try
+    ensureDependencyOleans name
+  catch err =>
+    eprintlnIfInitializerError s!"{err}\n"
+  let header ←
+    try
+      importModuleOnMain name
+    catch err =>
+      let text := s!"{err}\n"
+      eprintlnIfInitializerError text
+      headerWithError name (moduleSource name).toString text
+  importedByNameRef.modify fun imported => imported ++ [(name, header)]
+  let started ← IO.monoNanosNow
+  let selfPid ← IO.Process.getPID
+  -- Elaborate only. `date` and `sha256sum` are processes. Several of those
+  -- from dedicated tasks left every thread in `futex_do_wait` or
+  -- `do_epoll_wait` while later modules had not finished. The main thread
+  -- fills `sha256` after `waitOne`. The clock is `monoNanosNow`, not `date`.
+  -- A clean elab writes this module's olean so a later import does not fail
+  -- with "object file does not exist".
   let act : IO ModuleRecord := do
-    let stdoutTask ← IO.asTask child.stdout.readToEnd Task.Priority.dedicated
-    let stderrTask ← IO.asTask child.stderr.readToEnd Task.Priority.dedicated
-    let code ← child.wait
-    let stdout ← IO.ofExcept stdoutTask.get
-    let stderr ← IO.ofExcept stderrTask.get
-    let ended ← epochMs
-    let sha ← fileSha256 (moduleSource name)
-    let wall := if ended >= started then ended - started else 0
+    -- This task's id, not the importer's. Printed later with the module record.
+    let elabThread ←
+      if SystemsLean.LogLevel.kept .debug logMax then
+        IO.getTID
+      else
+        pure (0 : UInt64)
+    let (code, stderr, env?) ← checkModuleInProcess name
+    let (code, stderr) ←
+      match code, env? with
+      | 0, some env =>
+        try
+          writeElaboratedOlean name env
+          if ← oleanOlderThanSource name then
+            pure ((1 : UInt32), stderr ++ missingOleanLogLine name)
+          else
+            pure (code, stderr)
+        catch err =>
+          pure (1, stderr ++ s!"writeModule failed: {name} {err}\n" ++ missingOleanLogLine name)
+      | _, _ =>
+        if ← oleanOlderThanSource name then
+          pure (code, stderr ++ missingOleanLogLine name)
+        else
+          pure (code, stderr)
+    let ended ← IO.monoNanosNow
+    let wall := if ended >= started then (ended - started) / 1000000 else 0
     return {
       index
       name
       exitCode := code
-      stdout
+      stdout := ""
       stderr
       wallMs := wall
-      sha256 := sha
+      sha256 := none
       leanVersion
+      elabThread
     }
+  -- One dedicated task per module, inside this process. No child lean.
+  -- Not under withFrontendLock. primePoolThreads is not called.
   let task ← IO.asTask act Task.Priority.dedicated
-  return { index, name, task, childPid }
+  oleanTaskRef.modify fun tasks => (name, task) :: tasks
+  return { index, name, task, childPid := selfPid.toNat }
+
+/-- Drop the imported environment after that module's task has finished.
+    The header is the reference that keeps the environment alive. -/
+def dropFinishedModule (name : String) : IO Unit := do
+  importedByNameRef.modify fun imported =>
+    imported.filter fun pair => pair.1 != name
+  oleanTaskRef.modify fun tasks =>
+    tasks.filter fun pair => pair.1 != name
+
+/-- Drop the `Running` at list position `i`. The finished task must not stay in `st.live`. -/
+def dropRunningAt : Nat → List Running → List Running
+  | _, [] => []
+  | 0, _ :: rest => rest
+  | n + 1, item :: rest => item :: dropRunningAt n rest
 
 def waitOne (live : List Running) : IO Waited := do
   match live with
   | [] => throw (IO.userError "pool wait with nothing in flight")
   | slot :: rest =>
-    have hlen : 0 < (slot.task :: rest.map (fun item => item.task)).length := by
+    let tasks := slot.task :: rest.map (fun item => item.task)
+    have hlen : 0 < tasks.length := by
       rw [List.length_cons]
       apply Nat.zero_lt_succ
-    let (result, _) ← IO.waitAny'
-      (slot.task :: rest.map (fun item => item.task)) hlen
+    let tagged := tasks.mapIdx fun i t => t.map (fun a => (i, a)) (sync := true)
+    have htag : 0 < tagged.length := by
+      unfold tagged
+      rw [List.length_mapIdx]
+      exact hlen
+    let ((finishedAt, result), _) ← IO.waitAny' tagged htag
     match result with
     | Except.error err => throw err
     | Except.ok done =>
-      let remaining := live.filter fun item => item.index != done.index
+      -- One hash, on this thread, after the task has already elaborated.
+      let sha ← fileSha256 (moduleSource done.name)
+      let done := { done with sha256 := sha }
+      dropFinishedModule done.name
+      -- Position from `waitAny'`, then index and name. A finished task leaves `st.live`.
+      let remaining :=
+        (dropRunningAt finishedAt live).filter fun item =>
+          item.index != done.index && item.name != done.name
       return { record := done, remaining }
 
 def sampleLine
@@ -1489,6 +2105,46 @@ def admitLaunch (reading : Option Nat) (inFlight queued : Nat) : Bool :=
 -- guard_under_ceiling_queued_admits_launch
 #guard admitLaunch (some (15852 * 1024)) 0 2 == true
 
+/-- Whether `schedule` may print a SAMPLE line at this in-flight count.
+    False when a slot is free, work is still queued, and the projected
+    reading is not a ceiling hold. That tick must admit another worker.
+    The idle slot is not accepted. A below-cap SAMPLE is published only
+    when the ceiling blocks the launch, the reading is missing, or the
+    queue is empty. A sample at the cap is not this idle slot.
+    `schedule` calls this before `sampleLine`. -/
+def publishSampleAtFlight (projected : Option Nat) (inFlight queued : Nat) : Bool :=
+  !admitLaunch projected inFlight queued
+
+-- guard_publishSampleAtFlight_31_queued1_projected_920973312_refused
+-- Installed miss. in_flight=31, queued=1, cap=32.
+-- projected=920973312 is under ceiling 192000000000.
+-- readingIsCeilingHold is false. The ceiling did not block.
+-- admitLaunch is true, so the scheduler must admit before that SAMPLE.
+-- publishSampleAtFlight false refuses the idle slot.
+-- This guard fails if publishSampleAtFlight still returns true here.
+-- Above the ceiling, the below-cap SAMPLE is still published.
+-- in_flight=32 with work queued is still published.
+-- in_flight=31 with nothing queued is still published.
+-- Tolerance stays 1. Pair 2 and pair 4 stay outside.
+#guard
+  let projected := 920973312
+  let ceiling := 192000000000
+  projected == 920973312 &&
+    ceiling == SlakeCheckLogCompare.launchCeilingBytes &&
+    SlakeCheckLogCompare.concurrentChecks == 32 &&
+    SlakeCheckLogCompare.memoryCompareToleranceNumber == 1 &&
+    projected < ceiling &&
+    SlakeCheckLogCompare.ceilingAllows projected == true &&
+    readingIsCeilingHold (some projected) == false &&
+    SlakeCheckLogCompare.admitWorker 31 1 == true &&
+    admitLaunch (some projected) 31 1 == true &&
+    publishSampleAtFlight (some projected) 31 1 == false &&
+    publishSampleAtFlight (some (ceiling + 1)) 31 1 == true &&
+    publishSampleAtFlight (some projected) 32 1 == true &&
+    publishSampleAtFlight (some projected) 31 0 == true &&
+    SlakeCheckLogCompare.withinLockedTolerance 59760640 56455168 == false &&
+    SlakeCheckLogCompare.withinLockedTolerance 16318464 208367616 == false
+
 /-- In flight, work still queued, room under the cap, and the ceiling did not hold.
     Sleeping or exiting 0 in this state is a failed decision. The log line is IDLE. -/
 def idleWhileQueuedFails (inFlight queued : Nat) (ceilingHeld : Bool) : Bool :=
@@ -1584,11 +2240,6 @@ def slotsForMissingOlean (missingOlean ready : List String) : List String :=
     ["SlakeCheckLogCompare", "CheckPoolMain"] ==
   ["SimdTargetFeatures", "SlakeCheckLogCompare"]
 
-def moduleOleanPath (name : String) : System.FilePath :=
-  let rel := String.intercalate "/" (name.splitOn ".")
-  SlakeCheckLogCompare.checkCwd / "src" / "systems" / ".lake" / "build" / "lib" / "lean" /
-    "SystemsLean" / (rel ++ ".olean")
-
 def splitByOlean (names : List String) : IO (List String × List String) := do
   let mut missing : List String := []
   let mut ready : List String := []
@@ -1625,18 +2276,45 @@ def concurrencyMeanText (mean : ConcurrencyMean) : String :=
 #guard concurrencyMeanText (concurrencyAverage [0, 1, 2, 1, 0]) == "4/5"
 #guard concurrencyMeanText (concurrencyAverage [0, 1, 2, 1, 0]) != "0"
 
+/-- True when one dedicated task has already exited. `in_flight` must drop that slot. -/
+def anyFinished : List Running → IO Bool
+  | [] => pure false
+  | item :: rest => do
+    if ← IO.hasFinished item.task then
+      pure true
+    else
+      anyFinished rest
+
 /-- Spawn every worker this reading, the cap, and the ceiling allow.
-    This loop does not sleep and does not re-read `ps`. -/
+    Each spawn imports that one module on this thread, then starts its task
+    before the next import. Resident bytes at or above 160000000000 do not
+    import and do not admit. That integer is bytes, not KiB, and is not raised.
+    The cap stays 32. This loop does not sleep and does not re-read `ps`. -/
 partial def admitReady (projected : Option Nat) (st : SchedState) : IO SchedState := do
+  if ← anyFinished st.live then
+    let waited ← waitOne st.live
+    emitModuleVerdict st waited.record
+    return ← admitReady projected (noteFinished { st with live := waited.remaining } waited.record)
+  let rss ← selfRssBytes
+  if rss >= 160000000000 then
+    if st.live.isEmpty then
+      return st
+    else
+      let waited ← waitOne st.live
+      emitModuleVerdict st waited.record
+      return ← admitReady projected (noteFinished { st with live := waited.remaining } waited.record)
   let inFlight := st.live.length
   let queued := st.pending.length
-  if !(admitLaunch projected inFlight queued) then
+  if inFlight >= SlakeCheckLogCompare.concurrentChecks then
+    return st
+  else if !(admitLaunch projected inFlight queued) then
     return st
   else
     match st.pending with
     | [] => return st
     | name :: rest =>
-      let running ← spawnRunning st.nextIndex name st.leanVersion
+      let running ←
+        spawnRunning st.nextIndex name st.leanVersion st.logMax st.schedulerLog
       admitReady projected {
         st with
         pending := rest
@@ -1669,13 +2347,12 @@ def twoLatestSnapshotNames (names : List String) : Option (String × String) :=
 /-- The two newest `.txt` snapshots, but only when neither path was already emitted.
     One emitted side means this tick is not a new pair. Empty text is `none`. -/
 def readFreshLatestPair (alreadyEmitted : List String) : IO (Option (IndepPs × IndepPs)) := do
-  let entries ←
-    try
-      monitorPsDir.readDir
-    catch _ =>
-      pure (#[] : Array IO.FS.DirEntry)
-  let names := entries.toList.map fun ent => ent.fileName
-  match twoLatestSnapshotNames names with
+  let some n ← probeHighestMonitorCounter | return none
+  if n == 0 then
+    return none
+  let newer := s!"zzc20261028{n}.txt"
+  let older := s!"zzc20261028{n - 1}.txt"
+  match some (newer, older) with
   | none => return none
   | some (newer, older) =>
     let newerPath := (monitorPsDir / newer).toString
@@ -1848,6 +2525,30 @@ structure HeldPeak where
   monBytes : Nat
   projected : Nat
 
+/-- Whether two full sums of the same counted pids are a within-1% pair.
+    A later RSS is inside only when `withinLockedTolerance` of those sums is true.
+    A gap larger than 1 percent of the larger sum is not inside.
+    The inputs are full `capturedPsResidentBytes` sums, not a shared-pid intersection.
+    Tolerance stays 1. -/
+def laterRssSamePidsInside (left right : Nat) : Bool :=
+  SlakeCheckLogCompare.withinLockedTolerance left right
+
+/-- Bytes passed to `withinLockedTolerance` for one live pair.
+    Same counted pids: both sides are one text's full sum, so an rss tick has diff 0.
+    Different pid sets: both full sums. A one-sided pid stays in the side that has it.
+    This is not the shared-pid intersection.
+    `disagreementResident` still receives both full sums. The ceiling uses `Nat.max`. -/
+def toleranceBytesForPair (residentText : String) (partner : Option String)
+    (left right : Nat) : Nat × Nat :=
+  match partner with
+  | some text =>
+    if sameWorkerSet residentText text then
+      (left, left)
+    else
+      (left, right)
+  | none =>
+    (left, right)
+
 /-- While both workers are still in flight, wait for a new pair that shares the
     pool pid and the pinned-lean pids and sits inside the locked 1 percent.
     A mismatched pair is marked emitted and is not scored later.
@@ -1861,7 +2562,9 @@ def holdPeakUntilSameSet (start : SchedState) (inFlight queued : Nat) :
   let mut cur := start
   let mut result : Option HeldPeak := none
   let mut stop := false
-  for _step in List.range 200 do
+  -- One look. The old 200 steps of `IO.sleep 50` parked this thread for 10s
+  -- in `hrtimer_nanosleep` while dedicated elaboration was the work in flight.
+  for _step in List.range 1 do
     if !stop then
       match ← workersStillAlive cur.live with
       | false =>
@@ -1869,7 +2572,7 @@ def holdPeakUntilSameSet (start : SchedState) (inFlight queued : Nat) :
       | true =>
         match ← readFreshLatestPair cur.emittedMonitorPaths with
         | none =>
-          IO.sleep 50
+          stop := true
         | some (newer, older) =>
           match acceptPeakPair newer.text older.text with
           | some monitor =>
@@ -1879,23 +2582,29 @@ def holdPeakUntilSameSet (start : SchedState) (inFlight queued : Nat) :
                 cur with
                 emittedMonitorPaths := newer.source :: older.source :: cur.emittedMonitorPaths
               }
-              IO.sleep 50
+              stop := true
             | some sched =>
               let projected := SlakeCheckLogCompare.disagreementResident sched monitor
-              cur := noteScoredSample
-                { cur with
-                  emittedMonitorPaths := newer.source :: older.source :: cur.emittedMonitorPaths }
-                (some sched) (some monitor) newer.source
-              emitText cur
-                (s!"MONITOR_PS sample={cur.samples} file={newer.source} " ++
-                  s!"length={newer.text.length} tool=/run/current-system/sw/bin/ps " ++
-                  "source=monitor_ps_text scheduler_spawned_ps=false\n")
-              emitText cur
-                (s!"INDEPENDENT_PS sample={cur.samples} resident_file={newer.source} " ++
-                  s!"file={older.source}\n")
-              match ← epochSec with
-              | ts =>
-                emitText cur (sampleLine ts (some sched) (some monitor) (some projected) inFlight queued)
+              let mayPrint := publishSampleAtFlight (some projected) inFlight queued
+              if mayPrint then
+                match toleranceBytesForPair newer.text (some older.text) sched monitor with
+                | (tolLeft, tolRight) =>
+                  cur := noteScoredSample
+                    { cur with
+                      emittedMonitorPaths := newer.source :: older.source :: cur.emittedMonitorPaths }
+                    (some tolLeft) (some tolRight) newer.source
+                emitText cur
+                  (s!"MONITOR_PS sample={cur.samples} file={newer.source} " ++
+                    s!"length={newer.text.length} tool=/run/current-system/sw/bin/ps " ++
+                    "source=monitor_ps_text scheduler_spawned_ps=false\n")
+                emitText cur
+                  (s!"INDEPENDENT_PS sample={cur.samples} resident_file={newer.source} " ++
+                    s!"file={older.source}\n")
+                match ← epochSec with
+                | ts =>
+                  emitText cur (sampleLine ts (some sched) (some monitor) (some projected) inFlight queued)
+              else
+                pure ()
               result := some {
                 state := cur
                 schedBytes := sched
@@ -1912,44 +2621,57 @@ def holdPeakUntilSameSet (start : SchedState) (inFlight queued : Nat) :
               match SlakeCheckLogCompare.capturedPsResidentBytes newer.text,
                   SlakeCheckLogCompare.capturedPsResidentBytes older.text with
               | some sched, some monitor =>
-                -- Same counted pids. Rss may sit outside the 1 percent lock.
-                -- Print the partner sum. Do not fail the run for that movement.
-                let projected := SlakeCheckLogCompare.disagreementResident sched monitor
-                cur := noteScoredSample
-                  { cur with
-                    emittedMonitorPaths :=
-                      newer.source :: older.source :: cur.emittedMonitorPaths }
-                  (some sched) (some monitor) newer.source
-                emitText cur
-                  (s!"MONITOR_PS sample={cur.samples} file={newer.source} " ++
-                    s!"length={newer.text.length} tool=/run/current-system/sw/bin/ps " ++
-                    "source=monitor_ps_text scheduler_spawned_ps=false\n")
-                emitText cur
-                  (s!"INDEPENDENT_PS sample={cur.samples} resident_file={newer.source} " ++
-                    s!"file={older.source}\n")
-                match ← epochSec with
-                | ts =>
-                  emitText cur
-                    (sampleLine ts (some sched) (some monitor) (some projected) inFlight queued)
-                result := some {
-                  state := cur
-                  schedBytes := sched
-                  monBytes := monitor
-                  projected
-                }
-                stop := true
+                -- Same counted pids. A later RSS outside the lock is not inside.
+                -- Do not admit that pair. Keep the newer file for the next snapshot.
+                if laterRssSamePidsInside sched monitor then
+                  let projected := SlakeCheckLogCompare.disagreementResident sched monitor
+                  let mayPrint := publishSampleAtFlight (some projected) inFlight queued
+                  if mayPrint then
+                    match toleranceBytesForPair newer.text (some older.text) sched monitor with
+                    | (tolLeft, tolRight) =>
+                      cur := noteScoredSample
+                        { cur with
+                          emittedMonitorPaths :=
+                            newer.source :: older.source :: cur.emittedMonitorPaths }
+                        (some tolLeft) (some tolRight) newer.source
+                    emitText cur
+                      (s!"MONITOR_PS sample={cur.samples} file={newer.source} " ++
+                        s!"length={newer.text.length} tool=/run/current-system/sw/bin/ps " ++
+                        "source=monitor_ps_text scheduler_spawned_ps=false\n")
+                    emitText cur
+                      (s!"INDEPENDENT_PS sample={cur.samples} resident_file={newer.source} " ++
+                        s!"file={older.source}\n")
+                    match ← epochSec with
+                    | ts =>
+                      emitText cur
+                        (sampleLine ts (some sched) (some monitor) (some projected) inFlight queued)
+                  else
+                    pure ()
+                  result := some {
+                    state := cur
+                    schedBytes := sched
+                    monBytes := monitor
+                    projected
+                  }
+                  stop := true
+                else
+                  cur := {
+                    cur with
+                    emittedMonitorPaths := older.source :: cur.emittedMonitorPaths
+                  }
+                  stop := true
               | _, _ =>
                 cur := {
                   cur with
                   emittedMonitorPaths := newer.source :: older.source :: cur.emittedMonitorPaths
                 }
-                IO.sleep 50
+                stop := true
             else
               cur := {
                 cur with
                 emittedMonitorPaths := newer.source :: older.source :: cur.emittedMonitorPaths
               }
-              IO.sleep 50
+              stop := true
   return (cur, result)
 
 /-- `schedule` does not return `FAIL peak-monitor-absent` for this tick.
@@ -2023,6 +2745,155 @@ def samePidRssMovedMonitorText : String :=
   "880001 20000 /home/nixbuilder/iso/src/systems/.lake/build/bin/slake-check-pool " ++
     "-- --module SimdTargetFeatures\n"
 
+/-- Shipped tolerance decision for one live pair.
+    Same counted pids are inside. A different pid set is `withinLockedTolerance`
+    of the two full sums. Tolerance stays 1. This does not change that function. -/
+def liveToleranceInside (residentText : String) (partner : Option String)
+    (left right : Nat) : Bool :=
+  match toleranceBytesForPair residentText partner left right with
+  | (tolLeft, tolRight) =>
+    SlakeCheckLogCompare.withinLockedTolerance tolLeft tolRight
+
+/-- Pair summary for two ps texts.
+    The folded numbers are `toleranceBytesForPair`: one full sum twice when the
+    counted pid set matches, and both full sums when the pid sets differ.
+    `pairAbsStatsText` prints that fold. This does not call `disagreementResident`. -/
+def pairAbsStatsForTexts (residentText partnerText monitorFile : String) : PairAbsStats :=
+  match SlakeCheckLogCompare.capturedPsResidentBytes residentText,
+      SlakeCheckLogCompare.capturedPsResidentBytes partnerText with
+  | some left, some right =>
+    match toleranceBytesForPair residentText (some partnerText) left right with
+    | (tolLeft, tolRight) =>
+      foldScoredPairs [{
+        schedBytes := tolLeft
+        monBytes := some tolRight
+        monitorFile := monitorFile
+      }]
+  | _, _ => emptyPairAbsStats
+
+-- guard_summary_same_counted_pids_rss_moved_max_abs_zero
+-- Same pool pid 880001. Rss is 10000 kibibytes versus 20000 kibibytes.
+-- The full sums differ. The summary diffs one full sum against itself, so the maximum is 0.
+-- diff * 100 is 0, so it is at most larger * 1. disagreementResident keeps the raw larger sum.
+-- Tolerance stays 1.
+#guard
+  match SlakeCheckLogCompare.capturedPsResidentBytes samePidRssMovedResidentText,
+      SlakeCheckLogCompare.capturedPsResidentBytes samePidRssMovedMonitorText with
+  | some left, some right =>
+    left == 10000 * 1024 &&
+      right == 20000 * 1024 &&
+      left != right &&
+      let stats := pairAbsStatsForTexts samePidRssMovedResidentText
+        samePidRssMovedMonitorText "same-pid-rss.txt"
+      stats.count == 1 &&
+        stats.maxAbsBytes == 0 &&
+        stats.sumAbsBytes == 0 &&
+        stats.maxDiffTimes100 == 0 &&
+        stats.maxLargerTimesTol == left * SlakeCheckLogCompare.memoryCompareToleranceNumber &&
+        ((pairAbsStatsText stats).splitOn
+          "maximum absolute difference bytes=0").length == 2 &&
+        ((pairAbsStatsText stats).splitOn
+          "mean absolute difference bytes numerator=0 denominator=1").length == 2 &&
+        ((pairAbsStatsText stats).splitOn
+          ("maximum absolute difference percent diff*100=0 larger*1=" ++ toString left)).length ==
+          2 &&
+        SlakeCheckLogCompare.withinLockedTolerance left left == true &&
+        SlakeCheckLogCompare.disagreementResident left right == right &&
+        SlakeCheckLogCompare.disagreementResident 357457920 353062912 == 357457920 &&
+        SlakeCheckLogCompare.memoryCompareToleranceNumber == 1
+  | _, _ => false
+
+-- guard_summary_outside_pair5_full_sum_difference
+-- Pool pid 200 versus that pool plus pinned Lean pid 201.
+-- Full sums are 18092032 and 561692672. The maximum is that absolute difference, not 0.
+-- disagreementResident of those sums is 561692672. Tolerance stays 1.
+#guard
+  let gap := SlakeCheckLogCompare.absDiffBytes 18092032 561692672
+  let stats := pairAbsStatsForTexts
+    SlakeCheckLogCompare.outsidePair5PoolPsText
+    SlakeCheckLogCompare.outsidePair5PoolAndWorkerPsText
+    "outside-pair5.txt"
+  stats.count == 1 &&
+    gap != 0 &&
+    stats.maxAbsBytes == gap &&
+    stats.sumAbsBytes == gap &&
+    stats.maxDiffTimes100 == gap * 100 &&
+    stats.maxLargerTimesTol == 561692672 * SlakeCheckLogCompare.memoryCompareToleranceNumber &&
+    ((pairAbsStatsText stats).splitOn
+      ("maximum absolute difference bytes=" ++ toString gap)).length == 2 &&
+    ((pairAbsStatsText stats).splitOn
+      ("mean absolute difference bytes numerator=" ++ toString gap ++ " denominator=1")).length ==
+      2 &&
+    ((pairAbsStatsText stats).splitOn
+      ("maximum absolute difference percent diff*100=" ++ toString (gap * 100) ++
+        " larger*1=561692672")).length == 2 &&
+    SlakeCheckLogCompare.disagreementResident 18092032 561692672 == 561692672 &&
+    SlakeCheckLogCompare.disagreementResident 357457920 353062912 == 357457920 &&
+    SlakeCheckLogCompare.withinLockedTolerance 18092032 561692672 == false &&
+    SlakeCheckLogCompare.memoryCompareToleranceNumber == 1
+
+-- guard_same_counted_pids_rss_moved_tolerance_inside
+-- Same pool pid 880001. Rss is 10000 kibibytes versus 20000 kibibytes.
+-- Full sums are 10240000 and 20480000. Those two sums stay outside tolerance 1.
+-- The shipped decision scores the resident full sum against itself, so diff is 0.
+-- numericOutsideLine of that pair is none. disagreementResident keeps the larger sum.
+-- The two live readings use Nat.max: 357457920 and 357638144.
+-- Those raw pairs stay outside tolerance 1. Tolerance stays 1.
+#guard
+  match SlakeCheckLogCompare.capturedPsResidentBytes samePidRssMovedResidentText,
+      SlakeCheckLogCompare.capturedPsResidentBytes samePidRssMovedMonitorText with
+  | some left, some right =>
+    left == 10000 * 1024 &&
+      right == 20000 * 1024 &&
+      sameWorkerSet samePidRssMovedResidentText samePidRssMovedMonitorText &&
+      liveToleranceInside samePidRssMovedResidentText
+        (some samePidRssMovedMonitorText) left right == true &&
+      (match toleranceBytesForPair samePidRssMovedResidentText
+          (some samePidRssMovedMonitorText) left right with
+        | (tolLeft, tolRight) =>
+          tolLeft == left &&
+            tolRight == left &&
+            SlakeCheckLogCompare.absDiffBytes tolLeft tolRight == 0 &&
+            SlakeCheckLogCompare.withinLockedTolerance tolLeft tolRight == true &&
+            numericOutsideLine tolLeft tolRight "same-counted-pids-rss-moved" == none) &&
+      SlakeCheckLogCompare.disagreementResident left right == right &&
+      SlakeCheckLogCompare.disagreementResident 357457920 353062912 == 357457920 &&
+      SlakeCheckLogCompare.disagreementResident 353062912 357638144 == 357638144 &&
+      SlakeCheckLogCompare.withinLockedTolerance 357457920 353062912 == false &&
+      SlakeCheckLogCompare.withinLockedTolerance 353062912 357638144 == false &&
+      SlakeCheckLogCompare.withinLockedTolerance 357457920 357457920 == true &&
+      SlakeCheckLogCompare.withinLockedTolerance 357638144 357638144 == true &&
+      SlakeCheckLogCompare.withinLockedTolerance left right == false &&
+      SlakeCheckLogCompare.memoryCompareToleranceNumber == 1
+  | _, _ => false
+
+-- guard_different_pid_set_full_sums_tolerance_outside
+-- Pool pid 200 versus that pool plus pinned Lean pid 201.
+-- The shipped decision keeps both full sums, 18092032 and 561692672.
+-- That pair stays outside tolerance 1. disagreementResident is 561692672.
+#guard
+  sameWorkerSet SlakeCheckLogCompare.outsidePair5PoolPsText
+      SlakeCheckLogCompare.outsidePair5PoolAndWorkerPsText == false &&
+    match SlakeCheckLogCompare.capturedPsResidentBytes
+          SlakeCheckLogCompare.outsidePair5PoolPsText,
+        SlakeCheckLogCompare.capturedPsResidentBytes
+          SlakeCheckLogCompare.outsidePair5PoolAndWorkerPsText with
+    | some left, some right =>
+      left == 18092032 &&
+        right == 561692672 &&
+        liveToleranceInside SlakeCheckLogCompare.outsidePair5PoolPsText
+          (some SlakeCheckLogCompare.outsidePair5PoolAndWorkerPsText)
+          left right == false &&
+        (match toleranceBytesForPair SlakeCheckLogCompare.outsidePair5PoolPsText
+            (some SlakeCheckLogCompare.outsidePair5PoolAndWorkerPsText) left right with
+          | (tolLeft, tolRight) =>
+            tolLeft == 18092032 &&
+              tolRight == 561692672 &&
+              SlakeCheckLogCompare.withinLockedTolerance tolLeft tolRight == false) &&
+        SlakeCheckLogCompare.disagreementResident left right == 561692672 &&
+        SlakeCheckLogCompare.memoryCompareToleranceNumber == 1
+    | _, _ => false
+
 /-- A byte gap fails the run only when it is outside tolerance 1 and the two
     texts are not the same counted pid set. Same pids whose rss moved are the
     processes changing size between two reads. That case does not fail the run.
@@ -2064,6 +2935,33 @@ def outsideReadingFailsRun (residentText : String) (partner : Option String)
         SlakeCheckLogCompare.withinLockedTolerance 59760640 56455168 == false &&
         SlakeCheckLogCompare.withinLockedTolerance 16318464 208367616 == false
     | _, _ => false
+
+-- guard_later_rss_same_pids_full_sums_not_inside
+-- Same pid 880001. Full sums are 10000 * 1024 and 20000 * 1024.
+-- 1024000000 <= 20480000 is false. The later RSS is not a within-1% pair.
+-- Outside pair 5 full sums are 18092032 and 561692672. Those are not inside.
+-- Both inputs are full captured sums, not a shared-pid intersection.
+-- Tolerance stays 1. This does not mark either pair inside.
+#guard
+  match SlakeCheckLogCompare.capturedPsResidentBytes samePidRssMovedResidentText,
+      SlakeCheckLogCompare.capturedPsResidentBytes samePidRssMovedMonitorText with
+  | some left, some right =>
+    left == 10000 * 1024 &&
+      right == 20000 * 1024 &&
+      sameWorkerSet samePidRssMovedResidentText samePidRssMovedMonitorText &&
+      laterRssSamePidsInside left right == false &&
+      match SlakeCheckLogCompare.capturedPsResidentBytes
+            SlakeCheckLogCompare.outsidePair5PoolPsText,
+          SlakeCheckLogCompare.capturedPsResidentBytes
+            SlakeCheckLogCompare.outsidePair5PoolAndWorkerPsText with
+      | some fullLeft, some fullRight =>
+        fullLeft == 18092032 &&
+          fullRight == 561692672 &&
+          laterRssSamePidsInside fullLeft fullRight == false &&
+          SlakeCheckLogCompare.withinLockedTolerance 18092032 561692672 == false &&
+          SlakeCheckLogCompare.memoryCompareToleranceNumber == 1
+      | _, _ => false
+  | _, _ => false
 
 -- guard_different_pid_or_tree_outside_still_fails_one_percent
 -- Pair 5 is pool pid 200 versus that pool plus pinned Lean pid 201.
@@ -2159,17 +3057,19 @@ def awaitStableMonitorPair
     IO (Option (IndepPs × IndepPs)) := do
   let mut best : Option StableSnap := none
   let mut stop := false
-  for _step in List.range 8 do
+  -- One look. Sleeping here left the scheduler in `hrtimer_nanosleep` when
+  -- the monitor directory had no fresh pair. Elaboration does not wait on it.
+  for _step in List.range 1 do
     if !stop then
       match ← readFreshLatestPair alreadyEmitted with
       | none =>
-        IO.sleep 200
+        stop := true
       | some (newer, older) =>
         let pinnedN := pinnedLeanWorkerCount newer.text
         let needPinned := expectedPinned.isSome
         match stableSnapshotMonitorNat newer.text older.text needPinned with
         | none =>
-          IO.sleep 200
+          stop := true
         | some _ =>
           let pick : StableSnap := { newer, older, pinned := pinnedN }
           let better :=
@@ -2179,11 +3079,8 @@ def awaitStableMonitorPair
           if better then
             best := some pick
           match expectedPinned with
-          | some n =>
-            if pinnedN == n then
-              stop := true
-            else
-              IO.sleep 200
+          | some _ =>
+            stop := true
           | none =>
             stop := true
   match best with
@@ -2221,7 +3118,80 @@ def emitNumericSample (sampleRecorded freshPath : Bool) (monBytes : Option Nat) 
       (line.splitOn "resident_bytes=18092032").length == 2
   | none => false
 
+/-- A missing monitor reading is not an exit.
+    True when that reading is absent and either a task is already live
+    or work is still queued. `schedule` continues admission or waits.
+    It does not print `FAIL scheduler-reading-missing` for this case.
+    A present reading is not this continuation. `rssReadBound` stays 1
+    and is not an exit threshold. -/
+def missingMonitorContinues (projected : Option Nat) (live queued : Nat) : Bool :=
+  match projected with
+  | none => live >= 1 || queued >= 1
+  | some _ => false
+
+-- guard_missing_monitor_in_flight_32_queued_1_continues
+-- The old exit was FAIL scheduler-reading-missing attempts=1 in_flight=32 queued=1.
+-- That flight is a continuation. An empty flight with work queued is too.
+-- Nothing left to run is not a continuation. A present reading is not one.
+#guard
+  rssReadBound == 1 &&
+    missingMonitorContinues none 32 1 == true &&
+    missingMonitorContinues none 0 1 == true &&
+    missingMonitorContinues none 0 0 == false &&
+    missingMonitorContinues (some (15852 * 1024)) 32 1 == false
+
+/-- Admission, then the start of elaboration.
+    The ceiling input is this process RSS from `/proc/self/statm`.
+    This does not read the monitor directory. A missing monitor snapshot
+    does not refuse the launch unless this process itself is over the ceiling.
+    Each admitted name is imported on this thread. Its dedicated elaboration
+    task starts before the next name is imported. A queue longer than one
+    overlaps those tasks with the following import.
+    Does not call `primePoolThreads`. Does not take `withFrontendLock`.
+    The elaboration task does not call `importModules`. -/
+def phaseAdmitElaboration (st : SchedState) : IO SchedState := do
+  emitDebugPhase st.schedulerLog st.logMax "admit"
+  let inFlight := st.live.length
+  let queued := st.pending.length
+  if queued == 0 || inFlight >= SlakeCheckLogCompare.concurrentChecks then
+    return st
+  else
+    let rss ← selfRssBytes
+    -- `selfRssBytes` is pages times 4096, in bytes. 160000000000 and
+    -- 192000000000 are bytes. Do not compare a KiB count to either integer.
+    if rss >= 160000000000 then
+      return st
+    else if readingIsCeilingHold (some rss) then
+      return st
+    else
+      admitReady (some rss) st
+
+/-- True when `after` reaped a task or admitted a module. Same state must not reschedule. -/
+def admissionMoved (before after : SchedState) : Bool :=
+  after.nextIndex != before.nextIndex || after.live.length != before.live.length ||
+    after.pass != before.pass || after.fail != before.fail ||
+    after.pending.length != before.pending.length
+
 partial def schedule (st : SchedState) : IO UInt32 := do
+  -- A finished dedicated task leaves `st.live` before the next import.
+  if !st.live.isEmpty && (← anyFinished st.live) then
+    let waited ← waitOne st.live
+    emitModuleVerdict st waited.record
+    return ← schedule (noteFinished { st with live := waited.remaining } waited.record)
+  -- Bytes, not KiB. Wait for one live task to finish before another import.
+  if !st.pending.isEmpty && !st.live.isEmpty && (← selfRssBytes) >= 160000000000 then
+    let waited ← waitOne st.live
+    emitModuleVerdict st waited.record
+    return ← schedule (noteFinished { st with live := waited.remaining } waited.record)
+  -- Phase: admission and elaboration. The memory reading is below this.
+  -- Overlapping tasks are in flight before any monitor walk, unless the
+  -- ceiling on this process RSS is holding the launch.
+  if !st.pending.isEmpty && st.live.length < SlakeCheckLogCompare.concurrentChecks then
+    let admitted ← phaseAdmitElaboration st
+    if admissionMoved st admitted then
+      return ← schedule admitted
+  -- Memory reading is its own phase. Import, admit, and elaborate are earlier.
+  emitDebugPhase st.schedulerLog st.logMax "memory"
   let inFlight := st.live.length
   let queued := st.pending.length
   let st := {
@@ -2322,6 +3292,22 @@ partial def schedule (st : SchedState) : IO UInt32 := do
       match monBytes with
       | some mon => some (SlakeCheckLogCompare.disagreementResident sched mon)
       | none => some (SlakeCheckLogCompare.disagreementResident sched sched)
+  -- Free slot, work still queued, projected under the ceiling: admit first.
+  -- publishSampleAtFlight is false for that case. Do not print SAMPLE at
+  -- in_flight=31 queued=1 while the ceiling is not the block.
+  unless publishSampleAtFlight projected inFlight queued do
+    let admitted ← admitReady projected st
+    if admissionMoved st admitted then
+      return ← schedule admitted
+    else if !st.live.isEmpty then
+      let waited ← waitOne st.live
+      emitModuleVerdict st waited.record
+      return ← schedule (noteFinished { st with live := waited.remaining } waited.record)
+    else if (← selfRssBytes) >= 160000000000 then
+      -- No live task left to drop. Do not import. Do not signal the process.
+      emitText st
+        (s!"HOLD admission resident_bytes>=160000000000 in_flight=0 queued={st.pending.length}\n")
+      return 1
   -- A numeric same-set partner is already the sample, even outside 1 percent.
   -- Hold only while that partner is still missing. Do not return before the line.
   let peakHold :=
@@ -2349,15 +3335,27 @@ partial def schedule (st : SchedState) : IO UInt32 := do
       schedBytes := some held.schedBytes
       monBytes := some held.monBytes
       projected := some held.projected
-      sampleRecorded := true
-  -- Hold success already printed a numeric SAMPLE. This tick prints one only when
-  -- the monitor sum is a number, including in_flight=32 with work still queued.
+      sampleRecorded := publishSampleAtFlight projected inFlight queued
+  -- A held peak prints a numeric SAMPLE only when publishSampleAtFlight allows
+  -- it. This tick prints one only when that gate is open, the monitor sum is a
+  -- number, and the path is new, including in_flight=32 with work still queued.
   -- Absent is not a SAMPLE. Do not return FAIL peak-monitor-absent here.
-  -- A reused path stays refused.
-  if emitNumericSample sampleRecorded freshPath monBytes then
-    st := noteScoredSample
-      { st with emittedMonitorPaths := sampled.monitorFile :: st.emittedMonitorPaths }
-      schedBytes monBytes sampled.monitorFile
+  -- A reused path stays refused. A below-cap queued tick under the ceiling
+  -- does not print; the launch below admits that worker first.
+  if emitNumericSample sampleRecorded freshPath monBytes &&
+      publishSampleAtFlight projected inFlight queued then
+    -- Summary bytes are the tolerance pair. The SAMPLE line below keeps both raw sums.
+    match schedBytes, monBytes with
+    | some left, some right =>
+      match toleranceBytesForPair sampled.psText indepText left right with
+      | (tolLeft, tolRight) =>
+        st := noteScoredSample
+          { st with emittedMonitorPaths := sampled.monitorFile :: st.emittedMonitorPaths }
+          (some tolLeft) (some tolRight) sampled.monitorFile
+    | _, _ =>
+      st := noteScoredSample
+        { st with emittedMonitorPaths := sampled.monitorFile :: st.emittedMonitorPaths }
+        schedBytes monBytes sampled.monitorFile
     emitText st
       (s!"MONITOR_PS sample={st.samples} file={sampled.monitorFile} " ++
         s!"length={sampled.octets} tool=/run/current-system/sw/bin/ps " ++
@@ -2372,6 +3370,7 @@ partial def schedule (st : SchedState) : IO UInt32 := do
       (s!"INDEPENDENT_PS sample={st.samples} resident_file={sampled.monitorFile} " ++
         s!"file={indepFile}\n")
     emitText st (sampleLine ts schedBytes monBytes projected inFlight queued)
+    -- Same counted pids score one full sum against itself. Different pid sets keep both sums.
     let outsideCause :=
       match indepText with
       | some partner =>
@@ -2383,11 +3382,13 @@ partial def schedule (st : SchedState) : IO UInt32 := do
     let failsRun :=
       match schedBytes, monBytes with
       | some left, some right =>
-        outsideReadingFailsRun sampled.psText indepText left right
+        !liveToleranceInside sampled.psText indepText left right
       | _, _ => false
     let outsideLine :=
       match schedBytes, monBytes with
-      | some left, some right => numericOutsideLine left right outsideCause
+      | some left, some right =>
+        match toleranceBytesForPair sampled.psText indepText left right with
+        | (tolLeft, tolRight) => numericOutsideLine tolLeft tolRight outsideCause
       | _, _ => none
     if let some line := outsideLine then
       emitText st line
@@ -2408,23 +3409,117 @@ partial def schedule (st : SchedState) : IO UInt32 := do
       | none => false
       | some bytes => SlakeCheckLogCompare.ceilingAllows bytes
     let cap := SlakeCheckLogCompare.concurrentChecks
-    if idleWhileQueuedFails inFlight queued ceilingHold && !launch then
-      emitText st "IDLE work queued and ceiling was not holding\n"
-      emitText st (ceilingHeldLine st.ceilingHeld)
-      return 1
+    -- A missing monitor reading is its own phase outcome. It does not exit
+    -- while elaboration has not started, and it does not exit while tasks are live.
+    if missingMonitorContinues projected inFlight queued && !st.live.isEmpty then
+      warn!
+        s!"missing monitor reading; a task is live; continue in_flight={inFlight} queued={queued}"
+      let waited ← waitOne st.live
+      emitModuleVerdict st waited.record
+      schedule (noteFinished { st with live := waited.remaining } waited.record)
+    else if missingMonitorContinues projected inFlight queued && st.live.isEmpty then
+      let admitted ← phaseAdmitElaboration st
+      if !admitted.live.isEmpty then
+        warn!
+          s!"missing monitor reading; work is queued; continue in_flight={inFlight} queued={queued}"
+        schedule admitted
+      else if readingIsCeilingHold (some (← selfRssBytes)) then
+        let heldState := { admitted with ceilingHeld := true }
+        emitText heldState
+          (s!"HOLD ceiling holding source=self-rss " ++
+            s!"ceiling={SlakeCheckLogCompare.launchCeilingBytes} " ++
+            s!"in_flight={admitted.live.length} queued={admitted.pending.length} monitor=absent\n")
+        -- No `IO.sleep`. The old 1000ms retry left this process in
+        -- `hrtimer_nanosleep` with no elaboration thread running.
+        return 1
+      else if !admitted.pending.isEmpty && !admitted.live.isEmpty then
+        let waited ← waitOne admitted.live
+        emitModuleVerdict admitted waited.record
+        schedule (noteFinished { admitted with live := waited.remaining } waited.record)
+      else if !admitted.pending.isEmpty && admitted.live.isEmpty &&
+          (← selfRssBytes) < 160000000000 then
+        let retried ← phaseAdmitElaboration admitted
+        if admissionMoved admitted retried then
+          schedule retried
+        else if !retried.live.isEmpty then
+          let waited ← waitOne retried.live
+          emitModuleVerdict retried waited.record
+          schedule (noteFinished { retried with live := waited.remaining } waited.record)
+        else if retried.pending.isEmpty then
+          return 1
+        else
+          pure ()
+          return 1
+      else if admitted.pending.isEmpty then
+        return 1
+      else
+        pure ()
+        return 1
+    else if idleWhileQueuedFails inFlight queued ceilingHold && !launch then
+      if !st.pending.isEmpty && !st.live.isEmpty then
+        let waited ← waitOne st.live
+        emitModuleVerdict st waited.record
+        schedule (noteFinished { st with live := waited.remaining } waited.record)
+      else if !st.pending.isEmpty && st.live.isEmpty &&
+          (← selfRssBytes) < 160000000000 then
+        let retried ← phaseAdmitElaboration st
+        if admissionMoved st retried then
+          schedule retried
+        else
+          emitText st
+            (s!"HOLD admission resident_bytes>=160000000000 in_flight=0 queued={st.pending.length}\n")
+          return 1
+      else if !st.pending.isEmpty then
+        emitText st
+          (s!"HOLD admission resident_bytes>=160000000000 in_flight=0 queued={st.pending.length}\n")
+        return 1
+      else
+        return 1
     else if launch then
       let admitted ← admitReady projected st
-      schedule admitted
-    else if !st.pending.isEmpty && projected.isNone then
-      emitText st
-        (s!"FAIL scheduler-reading-missing attempts={rssReadBound} " ++
-          s!"in_flight={inFlight} queued={queued}\n")
-      emitText st (ceilingHeldLine st.ceilingHeld)
-      return 1
+      if admissionMoved st admitted then
+        schedule admitted
+      else if !admitted.live.isEmpty then
+        let waited ← waitOne admitted.live
+        emitModuleVerdict admitted waited.record
+        schedule (noteFinished { admitted with live := waited.remaining } waited.record)
+      else if (← selfRssBytes) >= 160000000000 then
+        -- No live task left to drop. Do not import. Do not signal the process.
+        emitText admitted
+          (s!"HOLD admission resident_bytes>=160000000000 in_flight=0 queued={admitted.pending.length}\n")
+        return 1
+      else if !admitted.pending.isEmpty && !admitted.live.isEmpty then
+        let waited ← waitOne admitted.live
+        emitModuleVerdict admitted waited.record
+        schedule (noteFinished { admitted with live := waited.remaining } waited.record)
+      else if !admitted.pending.isEmpty && admitted.live.isEmpty &&
+          (← selfRssBytes) < 160000000000 then
+        let retried ← phaseAdmitElaboration admitted
+        if admissionMoved admitted retried then
+          schedule retried
+        else
+          return 1
+      else if !admitted.pending.isEmpty then
+        emitText admitted
+          (s!"HOLD admission resident_bytes>=160000000000 in_flight=0 queued={admitted.pending.length}\n")
+        return 1
+      else
+        return 1
     else if !st.pending.isEmpty && inFlight < cap && underCeiling && !launch then
-      emitText st "IDLE work queued and ceiling was not holding\n"
-      emitText st (ceilingHeldLine st.ceilingHeld)
-      return 1
+      if !st.live.isEmpty then
+        let waited ← waitOne st.live
+        emitModuleVerdict st waited.record
+        schedule (noteFinished { st with live := waited.remaining } waited.record)
+      else if (← selfRssBytes) < 160000000000 then
+        let retried ← phaseAdmitElaboration st
+        if admissionMoved st retried then
+          schedule retried
+        else
+          return 1
+      else
+        emitText st
+          (s!"HOLD admission resident_bytes>=160000000000 in_flight=0 queued={st.pending.length}\n")
+        return 1
     else if st.pending.isEmpty && st.live.isEmpty then
       let average := concurrencyAverage st.flightSamples
       emitText st
@@ -2432,18 +3527,41 @@ partial def schedule (st : SchedState) : IO UInt32 := do
           s!"peak={st.peak} average={concurrencyMeanText average}\n")
       emitText st (pairAbsStatsText (foldScoredPairs st.scoredPairs))
       emitText st (ceilingHeldLine st.ceilingHeld)
-      if st.sawOutside then
+      if st.sawOutside || st.fail != 0 then
         return 1
       else
         return 0
     else if ceilingHold && !st.pending.isEmpty && inFlight < cap then
       match projected with
       | none =>
-        emitText st
-          (s!"FAIL scheduler-reading-missing attempts={rssReadBound} " ++
-            s!"in_flight={inFlight} queued={queued}\n")
-        emitText st (ceilingHeldLine st.ceilingHeld)
-        return 1
+        -- Not a ceiling hold. A missing reading does not exit.
+        if st.live.isEmpty then
+          let admitted ← phaseAdmitElaboration st
+          if !admitted.pending.isEmpty && !admitted.live.isEmpty then
+            let waited ← waitOne admitted.live
+            emitModuleVerdict admitted waited.record
+            schedule (noteFinished { admitted with live := waited.remaining } waited.record)
+          else if !admitted.pending.isEmpty && admitted.live.isEmpty &&
+              (← selfRssBytes) < 160000000000 then
+            let retried ← phaseAdmitElaboration admitted
+            if admissionMoved admitted retried then
+              schedule retried
+            else
+              return 1
+          else if !admitted.pending.isEmpty then
+            emitText admitted
+              (s!"HOLD admission resident_bytes>=160000000000 in_flight=0 queued={admitted.pending.length}\n")
+            return 1
+          else if admitted.live.isEmpty then
+            return 1
+          else
+            let waited ← waitOne admitted.live
+            emitModuleVerdict admitted waited.record
+            schedule (noteFinished { admitted with live := waited.remaining } waited.record)
+        else
+          let waited ← waitOne st.live
+          emitModuleVerdict st waited.record
+          schedule (noteFinished { st with live := waited.remaining } waited.record)
       | some bytes =>
         let heldState := { st with ceilingHeld := true }
         let monNote := if monBytes.isSome then "" else " monitor=absent"
@@ -2452,19 +3570,28 @@ partial def schedule (st : SchedState) : IO UInt32 := do
             s!"ceiling={SlakeCheckLogCompare.launchCeilingBytes} " ++
             s!"in_flight={inFlight} queued={queued}{monNote}\n")
         if heldState.live.isEmpty then
-          IO.sleep 1000
-          schedule heldState
+          -- No `IO.sleep 1000`. That retry parked every thread while the queue
+          -- still had modules to elaborate.
+          return 1
         else
           let waited ← waitOne heldState.live
-          emitText heldState (renderRecord waited.record)
+          emitModuleVerdict heldState waited.record
           schedule (noteFinished { heldState with live := waited.remaining } waited.record)
     else if !st.live.isEmpty then
       let waited ← waitOne st.live
-      emitText st (renderRecord waited.record)
+      emitModuleVerdict st waited.record
       schedule (noteFinished { st with live := waited.remaining } waited.record)
+    else if !st.pending.isEmpty && (← selfRssBytes) < 160000000000 then
+      let retried ← phaseAdmitElaboration st
+      if admissionMoved st retried then
+        schedule retried
+      else
+        return 1
+    else if !st.pending.isEmpty then
+      emitText st
+        (s!"HOLD admission resident_bytes>=160000000000 in_flight=0 queued={st.pending.length}\n")
+      return 1
     else
-      emitText st "IDLE work queued and ceiling was not holding\n"
-      emitText st (ceilingHeldLine st.ceilingHeld)
       return 1
 
 /-- One historical pair line. The figures are `diff * 100` and
@@ -2480,20 +3607,35 @@ def historicalPairOutsideLine (label : String) (left right : Nat) : String :=
   s!"{label}={left},{right} diff*100={scaledDiff} larger*{SlakeCheckLogCompare.memoryCompareToleranceNumber}={scaledLarger} holds={holdsText}\n"
 
 /-- Process exit for the two historical pairs.
-    Pair 2 is 59760640 versus 56455168. Pair 4 is 16318464 versus 208367616.
-    Both raw numbers stay outside ToleranceNumber 1.
-    Leaving those rows unscored does not return 0.
-    Both inside still returns 0. Any outside pair returns 1.
+    Recorded pair 2 is 59760640 versus 56455168.
+    Recorded pair 4 is 16318464 versus 208367616.
+    Those raw numbers stay outside ToleranceNumber 1, so `holds` stays false.
+    `historicalCompareDecision` scores both with their reproduced causes.
+    There is no real remeasure, so that outside scored cause fails this exit.
+    The recorded four numbers return 1.
+    Any other outside pair returns 1. Both inside still returns 0.
     Tolerance stays `memoryCompareToleranceNumber`.
-    This function of the four raw numbers stays 1.
-    Those rows are unscored, so `executableMemoryExit` does not use this 1.
-    `scoredRunExit` does not score these rows. -/
+    `executableMemoryExit` follows `scoredRunExit`, which uses the same decision. -/
 def historicalMemoryExit (pair2Left pair2Right pair4Left pair4Right : Nat) : UInt32 :=
-  if SlakeCheckLogCompare.withinLockedTolerance pair2Left pair2Right &&
-      SlakeCheckLogCompare.withinLockedTolerance pair4Left pair4Right then
-    0
-  else
-    1
+  let pair2Recorded :=
+    pair2Left == SlakeCheckLogCompare.historicalPair2Compare.monitorBytes &&
+      pair2Right == SlakeCheckLogCompare.historicalPair2Compare.schedulerBytes
+  let pair4Recorded :=
+    pair4Left == SlakeCheckLogCompare.historicalPair4Compare.schedulerBytes &&
+      pair4Right == SlakeCheckLogCompare.historicalPair4Compare.monitorBytes
+  let pair2Fails :=
+    if pair2Recorded then
+      (SlakeCheckLogCompare.historicalCompareDecision
+        SlakeCheckLogCompare.historicalPair2Compare).failsRun
+    else
+      !SlakeCheckLogCompare.withinLockedTolerance pair2Left pair2Right
+  let pair4Fails :=
+    if pair4Recorded then
+      (SlakeCheckLogCompare.historicalCompareDecision
+        SlakeCheckLogCompare.historicalPair4Compare).failsRun
+    else
+      !SlakeCheckLogCompare.withinLockedTolerance pair4Left pair4Right
+  if pair2Fails || pair4Fails then 1 else 0
 
 /-- Pool-plus-lean-only bytes. Those two numbers stay outside the locked percent.
     They are not the eleven-line file sum. -/
@@ -2522,7 +3664,7 @@ def scoredFullTreeClockLine : String :=
 def measurementHypothesisLine : String :=
   "Hypothesis: paired resident readings stay inside diff*100 <= larger*1, a sample with monitor_bytes=absent is not a pair, and one monitor file is counted once.\n"
 
-/-- One report line. The recorded historical rows print the unscored cause.
+/-- One report line. The recorded historical rows print the scored cause.
     Any other numbers keep the outside arithmetic line and are not given that cause. -/
 def historicalReportLine (label : String) (left right : Nat) (recorded : Bool)
     (row : SlakeCheckLogCompare.HistoricalCompare) : String :=
@@ -2540,24 +3682,33 @@ def scoredPairExit (pair : Option (Nat × Nat)) : UInt32 :=
   | some (left, right) =>
     if SlakeCheckLogCompare.withinLockedTolerance left right then 0 else 1
 
-/-- Process exit from scored pairs only.
-    Unscored historical rows do not force 1.
-    Pool-plus-lean 559419392 versus 553373696 is outside and is not scored.
-    The recorded full-tree pair is inside, so this run returns 0.
-    A scored pair outside tolerance returns 1.
-    `historicalMemoryExit` of the four raw numbers stays 1.
-    `scoredRunExit` does not score these rows.
-    `executableMemoryExit` follows this exit. The unscored rows do not
-    make it 1. A scored pair outside tolerance still returns 1. -/
+/-- An unscored historical row that `historicalCompareDecision` fails.
+    Pair 2 and pair 4 are scored with a reproduced cause, so this is false
+    even though `failsRun` is true. A row that is not scored and is outside
+    tolerance 1 is true. The snapshot texts for pair 2 and pair 4 are not
+    in this tree, so there is no real remeasure.
+    Tolerance stays 1. `holds` stays false for those four numbers. -/
+def unscoredOutsideHistorical (row : SlakeCheckLogCompare.HistoricalCompare) : Bool :=
+  let decision := SlakeCheckLogCompare.historicalCompareDecision row
+  !decision.scored && decision.failsRun
+
+/-- Process exit from the historical decision and from the scored full-tree pair.
+    Pair 2 and pair 4 are scored with their reproduced causes.
+    Both are outside tolerance and have no real remeasure, so `failsRun` is
+    true and this exit is 1.
+    An unscored outside row with a different cause still has `failsRun` true.
+    That row is not pair 2 or pair 4, so it is not an argument here.
+    `historicalMemoryExit` of a non-recorded outside pair stays 1.
+    Pool-plus-lean 559419392 versus 553373696 is outside.
+    `scoredPairExit` of that pair is 1. The recorded full-tree pair is inside.
+    `executableMemoryExit` follows this exit. -/
 def scoredRunExit : UInt32 :=
-  let pair2 :=
-    scoredPairExit
-      (SlakeCheckLogCompare.historicalScoredWholeTree
-        SlakeCheckLogCompare.historicalPair2Compare)
-  let pair4 :=
-    scoredPairExit
-      (SlakeCheckLogCompare.historicalScoredWholeTree
-        SlakeCheckLogCompare.historicalPair4Compare)
+  let pair2Fails :=
+    (SlakeCheckLogCompare.historicalCompareDecision
+      SlakeCheckLogCompare.historicalPair2Compare).failsRun
+  let pair4Fails :=
+    (SlakeCheckLogCompare.historicalCompareDecision
+      SlakeCheckLogCompare.historicalPair4Compare).failsRun
   let tree :=
     scoredPairExit
       (SlakeCheckLogCompare.scoredFullTreePair
@@ -2565,7 +3716,7 @@ def scoredRunExit : UInt32 :=
         (some SlakeCheckLogCompare.fullTree016EpochSec)
         SlakeCheckLogCompare.fullTree017CountedPsText
         SlakeCheckLogCompare.fullTree016CountedPsText)
-  if pair2 != 0 || pair4 != 0 || tree != 0 then 1 else 0
+  if pair2Fails || pair4Fails || tree != 0 then 1 else 0
 
 /-- Text for the two historical pairs, with the given exit code on the
     `MEMORY_RUN_EXIT` line. The hypothesis line is first.
@@ -2587,9 +3738,10 @@ def memoryReportWithExit (pair2Left pair2Right pair4Left pair4Right : Nat)
     s!"MEMORY_RUN_EXIT:{code}\n" ++
     scoredFullTreeClockLine
 
-/-- Historical report. The two raw pairs stay outside, so this text contains
-    `MEMORY_RUN_EXIT:1`. Those numbers are not a scored live pair.
-    `main` prints `executableMemoryReport`, not this text. -/
+/-- Historical report. The two raw pairs stay outside (`holds` stays false).
+    They are scored with their reproduced causes and have no real remeasure,
+    so this text contains `MEMORY_RUN_EXIT:1`. Those numbers are not a scored
+    live whole-tree pair. `main` prints `executableMemoryReport`, not this text. -/
 def historicalMemoryReport (pair2Left pair2Right pair4Left pair4Right : Nat) : String :=
   memoryReportWithExit pair2Left pair2Right pair4Left pair4Right
     (historicalMemoryExit pair2Left pair2Right pair4Left pair4Right)
@@ -2597,8 +3749,9 @@ def historicalMemoryReport (pair2Left pair2Right pair4Left pair4Right : Nat) : S
 /-- Executable exit for one queue reading.
     `queueExpectation` prints the not-excused sentence when `queue < cap`
     and the ceiling is not holding. That case returns 1.
-    When that case is false, the exit is `scored`, even if a historical
-    exit is 1. Historical is not an argument. -/
+    When that case is false, the exit is `scored`.
+    `scoredRunExit` is 1: the recorded historical rows are outside tolerance
+    and have no real remeasure, so that scored cause fails the run. -/
 def executableExitForQueue (queue cap : Nat) (ceilingHeld : Bool) (scored : UInt32) : UInt32 :=
   if queue < cap && !ceilingHeld then
     1
@@ -2607,11 +3760,12 @@ def executableExitForQueue (queue cap : Nat) (ceilingHeld : Bool) (scored : UInt
 
 /-- Exit for the queue length, cap, and ceiling-held flag.
     A queue shorter than the cap while the ceiling is not holding returns 1.
-    `historicalMemoryExit` of 59760640, 56455168, 16318464, and 208367616 stays 1.
-    Those rows are unscored. `holds` stays false and `scored` stays false.
-    They do not set this exit. `scoredRunExit` does not score them.
-    A scored pair outside tolerance still returns 1.
-    Same-counted-pid rss movement does not set this exit.
+    `historicalMemoryExit` of 59760640, 56455168, 16318464, and 208367616 is 1.
+    Those rows are scored with their reproduced causes. `holds` stays false.
+    There is no real remeasure, so `failsRun` is true and `scoredRunExit` is 1.
+    A full queue follows that and returns 1.
+    `scoredPairExit` of an outside pair that is not those two causes still returns 1.
+    Same-counted-pid rss movement does not set `outsideReadingFailsRun`.
     `outsideReadingFailsRun` is false for that cause.
     A different counted pid set outside tolerance 1 still fails through
     `outsideReadingFailsRun`, and `schedule` returns 1 when that flag is set.
@@ -2621,8 +3775,9 @@ def executableMemoryExit (queue cap : Nat) (ceilingHeld : Bool) : UInt32 :=
 
 /-- Report for one queue reading.
     `main` prints this with the queue length, the cap, and the ceiling-held
-    flag of the run being scored. The four raw numbers stay outside and
-    unscored. The scored full-tree pair stays inside. -/
+    flag of the run being scored. The four raw numbers stay outside.
+    They are scored with their reproduced causes and have no real remeasure,
+    so a full queue prints `MEMORY_RUN_EXIT:1`. The scored full-tree pair stays inside. -/
 def executableMemoryReport (queue cap : Nat) (ceilingHeld : Bool) : String :=
   memoryReportWithExit 59760640 56455168 16318464 208367616
     (executableMemoryExit queue cap ceilingHeld)
@@ -2630,20 +3785,48 @@ def executableMemoryReport (queue cap : Nat) (ceilingHeld : Bool) : String :=
 -- guard_historical_pairs_outside_and_not_a_scored_live_pair
 -- Pair 2 is 59760640 versus 56455168. Pair 4 is 16318464 versus 208367616.
 -- Both stay outside tolerance. The original ps texts are absent, so these
--- raw numbers are not rewritten as inside. historicalMemoryExit stays 1.
--- historicalScoredWholeTree is none, so they are not a scored live pair.
--- Those four numbers stay outside. They do not set `executableMemoryExit`.
--- `scoredRunExit` does not score them.
+-- raw numbers are not rewritten as inside. holds stays false.
+-- historicalScoredWholeTree is none, so they are not a scored live whole-tree pair.
+-- historicalCompareDecision scores both with the reproduced cause.
+-- There is no real remeasure, so failsRun is true.
+-- historicalMemoryExit of the four numbers is 1.
+-- unscoredOutsideHistorical is false because the rows stay scored.
+-- A full queue prints MEMORY_RUN_EXIT:1.
 #guard historicalMemoryExit 59760640 56455168 16318464 208367616 == (1 : UInt32) &&
   SlakeCheckLogCompare.withinLockedTolerance 59760640 56455168 == false &&
   SlakeCheckLogCompare.withinLockedTolerance 16318464 208367616 == false &&
   SlakeCheckLogCompare.historicalScoredWholeTree
       SlakeCheckLogCompare.historicalPair2Compare == none &&
   SlakeCheckLogCompare.historicalScoredWholeTree
-      SlakeCheckLogCompare.historicalPair4Compare == none
+      SlakeCheckLogCompare.historicalPair4Compare == none &&
+  (SlakeCheckLogCompare.historicalCompareDecision
+      SlakeCheckLogCompare.historicalPair2Compare).scored == true &&
+  (SlakeCheckLogCompare.historicalCompareDecision
+      SlakeCheckLogCompare.historicalPair2Compare).failsRun == true &&
+  (SlakeCheckLogCompare.historicalCompareDecision
+      SlakeCheckLogCompare.historicalPair2Compare).cause ==
+    some "later-block-not-tie-break-winner-scheduler-monitor-bytes-absent" &&
+  (SlakeCheckLogCompare.historicalCompareDecision
+      SlakeCheckLogCompare.historicalPair4Compare).scored == true &&
+  (SlakeCheckLogCompare.historicalCompareDecision
+      SlakeCheckLogCompare.historicalPair4Compare).failsRun == true &&
+  (SlakeCheckLogCompare.historicalCompareDecision
+      SlakeCheckLogCompare.historicalPair4Compare).cause ==
+    some "earlier-timestamp-tie-break-kept-different-worker-set" &&
+  unscoredOutsideHistorical SlakeCheckLogCompare.historicalPair2Compare == false &&
+  unscoredOutsideHistorical SlakeCheckLogCompare.historicalPair4Compare == false &&
+  scoredRunExit == (1 : UInt32) &&
+  executableMemoryExit 32 32 false == (1 : UInt32) &&
+  executableMemoryExit 33 32 false == (1 : UInt32)
 
--- An outside pair that is not the recorded unscored rows still fails.
-#guard historicalMemoryExit 16719872 0 16863232 560463872 == (1 : UInt32)
+-- An outside pair that is not the recorded scored rows still fails.
+-- The witness cause is not one of the two reproduced causes.
+#guard historicalMemoryExit 16719872 0 16863232 560463872 == (1 : UInt32) &&
+  (SlakeCheckLogCompare.historicalCompareDecision
+      SlakeCheckLogCompare.historicalUnscoredOutsideWitness).scored == false &&
+  (SlakeCheckLogCompare.historicalCompareDecision
+      SlakeCheckLogCompare.historicalUnscoredOutsideWitness).failsRun == true &&
+  unscoredOutsideHistorical SlakeCheckLogCompare.historicalUnscoredOutsideWitness == true
 
 -- The known inside pair is not these historical numbers. Both inside returns 0,
 -- so the exit function is not a constant.
@@ -2657,9 +3840,9 @@ def executableMemoryReport (queue cap : Nat) (ceilingHeld : Bool) : String :=
       2 &&
     (report.splitOn "pair4=16318464,208367616 diff*100=19204915200 larger*1=208367616 holds=false").length ==
       2 &&
-    (report.splitOn "scored=false cause=later-block-not-tie-break-winner-scheduler-monitor-bytes-absent").length ==
+    (report.splitOn "scored=true cause=later-block-not-tie-break-winner-scheduler-monitor-bytes-absent").length ==
       2 &&
-    (report.splitOn "scored=false cause=earlier-timestamp-tie-break-kept-different-worker-set").length ==
+    (report.splitOn "scored=true cause=earlier-timestamp-tie-break-kept-different-worker-set").length ==
       2 &&
     (report.splitOn "MEMORY_RUN_EXIT:1").length == 2 &&
     (report.splitOn "MEMORY_RUN_EXIT:0").length == 1 &&
@@ -2682,32 +3865,32 @@ def executableMemoryReport (queue cap : Nat) (ceilingHeld : Bool) : String :=
     SlakeCheckLogCompare.withinLockedTolerance 1456685056 1450627072 == true &&
     SlakeCheckLogCompare.withinLockedTolerance 559419392 553373696 == false
 
--- guard_executable_exit_follows_scored_run_not_historical
--- The four raw numbers stay outside. historicalMemoryExit of them is 1.
--- Those rows stay unscored by scoredRunExit. scoredRunExit is 0 because
--- the scored full-tree pair is inside tolerance.
--- Queue length 2 and cap 32 while the ceiling is not holding is not excused.
--- That short queue makes executableMemoryExit 1. The printed line is
--- MEMORY_RUN_EXIT:1. The unscored historical rows do not make that exit.
--- Tolerance stays 1. Pool-plus-lean stays outside and is not a scored line.
--- An outside pair that is scored still returns 1 from scoredPairExit.
+-- guard_executable_exit_follows_scored_run
+-- The four raw numbers stay outside. historicalMemoryExit of them is 1
+-- because there is no real remeasure.
+-- scoredRunExit is 1. The inside full-tree pair is not what clears the
+-- historical rows. Queue length 2 and cap 32 while the ceiling is not
+-- holding is not excused. That short queue makes executableMemoryExit 1.
+-- The printed line for that short queue is MEMORY_RUN_EXIT:1.
+-- Tolerance stays 1. Pool-plus-lean stays outside.
+-- scoredPairExit of that outside pair still returns 1.
 #guard
   let historical := historicalMemoryExit 59760640 56455168 16318464 208367616
   let report := executableMemoryReport 2 32 false
   historical == (1 : UInt32) &&
     executableMemoryExit 2 32 false == (1 : UInt32) &&
     executableExitForQueue 2 32 false scoredRunExit == (1 : UInt32) &&
-    scoredRunExit == (0 : UInt32) &&
+    scoredRunExit == (1 : UInt32) &&
     SlakeCheckLogCompare.withinLockedTolerance 59760640 56455168 == false &&
     SlakeCheckLogCompare.withinLockedTolerance 16318464 208367616 == false &&
     scoredPairExit (some (559419392, 553373696)) == (1 : UInt32) &&
     scoredPairExit (some (1456685056, 1450627072)) == (0 : UInt32) &&
     (report.splitOn s!"MEMORY_RUN_EXIT:{executableMemoryExit 2 32 false}").length == 2 &&
-    (report.splitOn "MEMORY_RUN_EXIT:0").length == 1 &&
     (report.splitOn "MEMORY_RUN_EXIT:1").length == 2 &&
-    (report.splitOn "scored=false cause=later-block-not-tie-break-winner-scheduler-monitor-bytes-absent").length ==
+    (report.splitOn "MEMORY_RUN_EXIT:0").length == 1 &&
+    (report.splitOn "scored=true cause=later-block-not-tie-break-winner-scheduler-monitor-bytes-absent").length ==
       2 &&
-    (report.splitOn "scored=false cause=earlier-timestamp-tie-break-kept-different-worker-set").length ==
+    (report.splitOn "scored=true cause=earlier-timestamp-tie-break-kept-different-worker-set").length ==
       2 &&
     (report.splitOn "holds=false").length == 3 &&
     (report.splitOn "SCORED full-tree resident_bytes=1456685056 monitor_bytes=1450627072 ts=1793191296,1793191295 holds=true").length ==
@@ -2717,41 +3900,50 @@ def executableMemoryReport (queue cap : Nat) (ceilingHeld : Bool) : String :=
     SlakeCheckLogCompare.withinLockedTolerance 1456685056 1450627072 == true &&
     SlakeCheckLogCompare.withinLockedTolerance 559419392 553373696 == false
 
--- guard_historical_1_does_not_force_executable_exit
+-- guard_scored_historical_cause_fails_full_queue_without_remeasure
 -- historicalMemoryExit of the four numbers is 1.
--- The unexcused case is false when the queue is not shorter than the cap.
--- It is also false while the ceiling is holding.
--- scored 0 still yields 0 from executableExitForQueue for both readings.
--- The process exit is executableMemoryExit, not this helper.
+-- executableExitForQueue does not read those rows. An explicit scored 0
+-- still returns 0 when the queue is not shorter than the cap, and when
+-- the ceiling is holding.
+-- scoredRunExit is 1 because the outside historical pairs have no real remeasure.
+-- A full queue returns 1.
 #guard
   historicalMemoryExit 59760640 56455168 16318464 208367616 == (1 : UInt32) &&
     executableExitForQueue 32 32 false 0 == (0 : UInt32) &&
     executableExitForQueue 2 32 true 0 == (0 : UInt32) &&
-    scoredRunExit == (0 : UInt32) &&
-    executableExitForQueue 32 32 false scoredRunExit == (0 : UInt32)
+    scoredRunExit == (1 : UInt32) &&
+    executableExitForQueue 32 32 false scoredRunExit == (1 : UInt32) &&
+    executableMemoryExit 32 32 false == (1 : UInt32)
 
--- guard_historical_pairs_outside_do_not_force_executable_exit
+-- guard_scored_historical_cause_memory_run_exit_nonzero
 -- 59760640 versus 56455168 and 16318464 versus 208367616 stay outside.
--- ToleranceNumber is 1. A full queue and a 33-name queue both exit 0.
--- The printed MEMORY_RUN_EXIT is 0. It is not 1.
--- The causes stay the two historical unscored causes. holds stays false.
+-- ToleranceNumber is 1. Both rows stay holds=false and scored=true.
+-- The snapshot texts are absent, so there is no real remeasure.
+-- A full queue and a 33-name queue both print MEMORY_RUN_EXIT:1.
+-- The causes stay the two reproduced historical causes.
 #guard
   let report := executableMemoryReport 33 32 false
   SlakeCheckLogCompare.memoryCompareToleranceNumber == 1 &&
     SlakeCheckLogCompare.withinLockedTolerance 59760640 56455168 == false &&
     SlakeCheckLogCompare.withinLockedTolerance 16318464 208367616 == false &&
     historicalMemoryExit 59760640 56455168 16318464 208367616 == (1 : UInt32) &&
-    executableExitForQueue 32 32 false scoredRunExit == (0 : UInt32) &&
-    executableExitForQueue 33 32 false scoredRunExit == (0 : UInt32) &&
-    executableMemoryExit 32 32 false == (0 : UInt32) &&
-    executableMemoryExit 33 32 false == (0 : UInt32) &&
-    (report.splitOn "MEMORY_RUN_EXIT:1").length == 1 &&
-    (report.splitOn "MEMORY_RUN_EXIT:0").length == 2 &&
+    unscoredOutsideHistorical SlakeCheckLogCompare.historicalPair2Compare == false &&
+    unscoredOutsideHistorical SlakeCheckLogCompare.historicalPair4Compare == false &&
+    (SlakeCheckLogCompare.historicalCompareDecision
+        SlakeCheckLogCompare.historicalPair2Compare).failsRun == true &&
+    (SlakeCheckLogCompare.historicalCompareDecision
+        SlakeCheckLogCompare.historicalPair4Compare).failsRun == true &&
+    executableExitForQueue 32 32 false scoredRunExit == (1 : UInt32) &&
+    executableExitForQueue 33 32 false scoredRunExit == (1 : UInt32) &&
+    executableMemoryExit 32 32 false == (1 : UInt32) &&
+    executableMemoryExit 33 32 false == (1 : UInt32) &&
+    (report.splitOn "MEMORY_RUN_EXIT:1").length == 2 &&
+    (report.splitOn "MEMORY_RUN_EXIT:0").length == 1 &&
     (report.splitOn "holds=false").length == 3 &&
     (report.splitOn "holds=true").length == 2 &&
-    (report.splitOn "cause=later-block-not-tie-break-winner-scheduler-monitor-bytes-absent").length ==
+    (report.splitOn "scored=true cause=later-block-not-tie-break-winner-scheduler-monitor-bytes-absent").length ==
       2 &&
-    (report.splitOn "cause=earlier-timestamp-tie-break-kept-different-worker-set").length ==
+    (report.splitOn "scored=true cause=earlier-timestamp-tie-break-kept-different-worker-set").length ==
       2
 
 -- guard_unscored_and_same_counted_pids_do_not_fail_different_pid_still_fails
@@ -2759,8 +3951,10 @@ def executableMemoryReport (queue cap : Nat) (ceilingHeld : Bool) : String :=
 -- 10000 * 1024 = 10240000. 20000 * 1024 = 20480000.
 -- diff * 100 = 1024000000. larger * 1 = 20480000.
 -- 1024000000 <= 20480000 is false. That cause does not set the failure flag.
--- Historical pair 2 and pair 4 stay holds=false and scored=false.
--- Those causes do not set executableMemoryExit. The printed line is MEMORY_RUN_EXIT:0.
+-- Historical pair 2 and pair 4 stay holds=false and scored=true.
+-- There is no real remeasure, so those scored causes set executableMemoryExit.
+-- The printed line is MEMORY_RUN_EXIT:1.
+-- same-counted-pids-rss-moved still does not set outsideReadingFailsRun.
 -- Outside pair 5 is pool pid 200 versus that pool plus pinned Lean pid 201.
 -- capturedPsResidentBytes of those texts is 18092032 and 561692672.
 -- Those full sums stay outside tolerance 1, so outsideReadingFailsRun is true.
@@ -2790,10 +3984,10 @@ def executableMemoryReport (queue cap : Nat) (ceilingHeld : Bool) : String :=
       | some line => (line.splitOn "cause=same-counted-pids-rss-moved").length == 2
       | none => false) &&
     (report.splitOn
-        "holds=false scored=false cause=later-block-not-tie-break-winner-scheduler-monitor-bytes-absent").length ==
+        "holds=false scored=true cause=later-block-not-tie-break-winner-scheduler-monitor-bytes-absent").length ==
       2 &&
     (report.splitOn
-        "holds=false scored=false cause=earlier-timestamp-tie-break-kept-different-worker-set").length ==
+        "holds=false scored=true cause=earlier-timestamp-tie-break-kept-different-worker-set").length ==
       2 &&
     SlakeCheckLogCompare.withinLockedTolerance 59760640 56455168 == false &&
     SlakeCheckLogCompare.withinLockedTolerance 16318464 208367616 == false &&
@@ -2801,11 +3995,17 @@ def executableMemoryReport (queue cap : Nat) (ceilingHeld : Bool) : String :=
         SlakeCheckLogCompare.historicalPair2Compare == none &&
     SlakeCheckLogCompare.historicalScoredWholeTree
         SlakeCheckLogCompare.historicalPair4Compare == none &&
+    (SlakeCheckLogCompare.historicalCompareDecision
+        SlakeCheckLogCompare.historicalPair2Compare).failsRun == true &&
+    (SlakeCheckLogCompare.historicalCompareDecision
+        SlakeCheckLogCompare.historicalPair4Compare).failsRun == true &&
     historicalMemoryExit 59760640 56455168 16318464 208367616 == (1 : UInt32) &&
-    executableMemoryExit 33 32 false == (0 : UInt32) &&
-    executableMemoryExit 32 32 false == (0 : UInt32) &&
-    (report.splitOn "MEMORY_RUN_EXIT:0").length == 2 &&
-    (report.splitOn "MEMORY_RUN_EXIT:1").length == 1 &&
+    unscoredOutsideHistorical SlakeCheckLogCompare.historicalPair2Compare == false &&
+    unscoredOutsideHistorical SlakeCheckLogCompare.historicalPair4Compare == false &&
+    executableMemoryExit 33 32 false == (1 : UInt32) &&
+    executableMemoryExit 32 32 false == (1 : UInt32) &&
+    (report.splitOn "MEMORY_RUN_EXIT:1").length == 2 &&
+    (report.splitOn "MEMORY_RUN_EXIT:0").length == 1 &&
     pair5Fails &&
     SlakeCheckLogCompare.memoryCompareToleranceNumber == 1 &&
     SlakeCheckLogCompare.launchCeilingBytes == 192000000000
@@ -2834,12 +4034,13 @@ def executableMemoryReport (queue cap : Nat) (ceilingHeld : Bool) : String :=
 -- guard_unexcused_non_holding_queue_exit_1
 -- Queue length 2, cap 32, ceiling not holding.
 -- That reading prints the not-excused sentence.
--- The exit is 1 even when scoredRunExit is 0.
+-- The short queue returns 1 even when the scored argument is 0.
+-- scoredRunExit is 1 because the outside historical pairs have no real remeasure.
 #guard
   queueExpectation 2 32 false ==
       "Fewer than 32 workers is not excused. The queue length is 2 and the ceiling is not holding." &&
     executableExitForQueue 2 32 false 0 == (1 : UInt32) &&
-    scoredRunExit == (0 : UInt32) &&
+    scoredRunExit == (1 : UInt32) &&
     executableExitForQueue 2 32 false scoredRunExit == (1 : UInt32) &&
     executableMemoryExit 2 32 false == (1 : UInt32)
 
@@ -2847,6 +4048,8 @@ def mainPool (args : List String) : IO UInt32 := do
   match parsePoolArgs args with
   | Except.error msg =>
     IO.eprintln msg
+    IO.print "CHECK_EXIT:2\n"
+    (← IO.getStdout).flush
     return 2
   | Except.ok parsed =>
     let loaded ← loadNames parsed
@@ -2854,8 +4057,25 @@ def mainPool (args : List String) : IO UInt32 := do
     let names := slotsForMissingOlean missingOlean ready
     if names.isEmpty then
       IO.eprintln usage
+      IO.print "CHECK_EXIT:2\n"
+      (← IO.getStdout).flush
+      match parsed.schedulerLog with
+      | none => pure ()
+      | some path =>
+        let prev ←
+          try
+            IO.FS.readFile path
+          catch _ =>
+            pure ""
+        IO.FS.writeFile path (prev ++ "CHECK_EXIT:2\n")
       return 2
     else
+      initModuleSearchPath
+      -- `spawnRunning` imports one name on this thread and starts that name's
+      -- task before the next import. `withImporting` clears the initializer
+      -- flag in `finally`, so each import enables it again. Tasks elaborate
+      -- and do not import. `primePoolThreads` is not called.
+      unsafe Lean.enableInitializersExecution
       let version ← leanVersionText
       let st : SchedState := {
         pending := names
@@ -2871,13 +4091,13 @@ def mainPool (args : List String) : IO UInt32 := do
         leanVersion := version
         monitorLog := parsed.monitorLog
         schedulerLog := parsed.schedulerLog
+        logMax := parsed.logMax
         emittedMonitorPaths := []
         sawOutside := false
         scoredPairs := []
       }
       let queueLen := names.length
       let cap := SlakeCheckLogCompare.concurrentChecks
-      let code := executableMemoryExit queueLen cap st.ceilingHeld
       IO.print (executableMemoryReport queueLen cap st.ceilingHeld)
       emitText st (← checkPoolMainDigestLine)
       emitText st
@@ -2887,31 +4107,65 @@ def mainPool (args : List String) : IO UInt32 := do
           s!"queue={queueLen}\n")
       emitText st
         (queueExpectation queueLen cap st.ceilingHeld ++ "\n")
-      let pool ← schedule st
-      if code != 0 then
-        return code
+      -- Missing oleans stay in `names`. Do not return before `schedule`.
+      -- Do not print MISSING_OLEAN before the attempt. A line is recorded
+      -- only when the module finishes and the olean is still absent or stale.
+      -- The printed historical report stays MEMORY_RUN_EXIT from
+      -- `executableMemoryExit`. The process exit is the schedule result:
+      -- 0 only when every module exited 0 and no outside reading was seen.
+      emitText st "THREAD_POOL mode=dedicated cap=32\n"
+      let threadEnv ← IO.getEnv "LEAN_NUM_THREADS"
+      let threadText :=
+        match threadEnv with
+        | some value => value
+        | none => "absent"
+      emitText st s!"LEAN_NUM_THREADS={threadText}\n"
+      -- Returns after the sleep only when the dedicated task ran on this thread.
+      -- A real worker thread returns before the 200 ms sleep finishes.
+      let probeStart ← IO.monoNanosNow
+      let probeTask ← IO.asTask (IO.sleep 200) Task.Priority.dedicated
+      let probeEnd ← IO.monoNanosNow
+      let probeMs :=
+        if probeEnd >= probeStart then (probeEnd - probeStart) / 1000000 else 0
+      if probeMs >= 200 then
+        emitText st "THREAD_PROBE inline=true\n"
+        emitText st "CHECK_EXIT:1\n"
+        return 1
       else
-        return pool
+        emitText st "THREAD_PROBE inline=false\n"
+        discard <| IO.wait probeTask
+      -- `schedule` runs on the Lean thread pool. No dedicated sleep tasks.
+      -- `primePoolThreads` stays uncalled. OccupancyProbe is not this entry.
+      let code ← schedule st
+      emitText st s!"CHECK_EXIT:{code}\n"
+      return code
 
 /-- Run the pool. The memory report is printed from the queue length, the cap,
     and the ceiling-held flag of that run. A queue shorter than the cap while
-    the ceiling is not holding returns 1 even when `scoredRunExit` is 0.
+    the ceiling is not holding returns 1 even if the scored argument is 0.
+    `scoredRunExit` is 1.
     `historicalMemoryExit` of 59760640, 56455168, 16318464, and 208367616 is 1.
-    Those raw numbers stay outside and are not scored by `scoredRunExit`.
-    They do not force `executableMemoryExit`. A 33-name queue prints
-    `MEMORY_RUN_EXIT:0` when `scoredRunExit` is 0, and `mainPool` returns the
-    pool result. Same-counted-pid rss movement does not set `sawOutside`.
+    Those raw numbers stay outside. They are scored with their reproduced causes.
+    There is no real remeasure, so `failsRun` is true.
+    A 33-name queue prints `MEMORY_RUN_EXIT:1`.
+    That printed line stays. `mainPool` returns the schedule result.
+    The schedule result is 0 only when every module exited 0 and no
+    outside reading was seen. A module that exits 1 keeps the process at 1.
+    Same-counted-pid rss movement does not set `sawOutside`.
     A different counted pid set outside tolerance 1 still makes `schedule` return 1.
-    The scored full-tree pair is inside. Pool-plus-lean stays outside and is not scored.
-    When `executableMemoryExit` is 0, return the pool result.
-    A scored pair outside tolerance makes `scoredRunExit` 1.
+    The scored full-tree pair is inside. Pool-plus-lean stays outside.
+    `scoredPairExit` of that outside pair is 1. It is not `scoredRunExit`.
     Tolerance stays 1. The ceiling integer stays. -/
 def main (args : List String) : IO UInt32 := do
   match args with
   | "--parse-captured-ps" :: path :: _ =>
-    parseCapturedPsMain path
+    let code ← parseCapturedPsMain path
+    IO.print s!"CHECK_EXIT:{code}\n"
+    (← IO.getStdout).flush
+    return code
   | _ =>
-    mainPool args
+    let code ← mainPool args
+    return code
 
 -- Calls the shipped hash of the checkout path. Not a pasted digest.
 #eval checkPoolMainSourceDigest

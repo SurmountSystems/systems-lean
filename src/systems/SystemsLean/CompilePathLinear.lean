@@ -169,8 +169,8 @@ def linearFixtureDoesNotMeanResidualFree : Bool :=
 
 /-- Live and spent views of the Linear fixture (not a new resource).
     Live is the minted host of linearFixtureLinearNode (Mult.mult1).
+    Live view: minted MULT-1 host (linearFixtureLinearNode, ConsumeToken).
     Spent is that host after ConsumeToken consume. Non-recursive. -/
-/-- Live view: minted MULT-1 host (linearFixtureLinearNode, ConsumeToken). -/
 def linearFixtureLiveView : Option Host :=
   lowerLinearFixtureCompose
 

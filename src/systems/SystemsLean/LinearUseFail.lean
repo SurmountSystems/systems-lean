@@ -360,6 +360,7 @@
   CanSeqKeepConsumeTrueIff, CanSeqKeepConsumeFalseIff,
   CanSeqConsumeKeepFalseIff, onceUse, runOnce,
   illegalLinearUseFailReady,
+  cellRead, cellReadAfterFree, rejectPairUseAfterFree,
   UNIT_SURFACE host surface.
   Module: SystemsLean.LinearUseFail
   Red/green: just systems-host (nix/systems-host-presence/).
@@ -370,6 +371,7 @@
 -/
 
 import SystemsLean.Mult
+import SystemsLean.UseCheck
 
 namespace SystemsLean.LinearUseFail
 
@@ -619,6 +621,24 @@ def cellFreeOk (c : OwnedCell) : Bool :=
 def cellSpent (c : OwnedCell) : OwnedCell :=
   { payload := c.payload, live := false }
 
+/-- Read a live cell. none is a rejected use, not a second free. -/
+def cellRead (c : OwnedCell) : Option Nat :=
+  if c.live then some c.payload else none
+
+/-- Use before free returns the payload. -/
+def cellReadBeforeFree (n : Nat) : Option Nat :=
+  cellRead (cellAlloc n)
+
+/-- Use after free. none is the reject. -/
+def cellReadAfterFree (n : Nat) : Option Nat :=
+  cellRead (cellSpent (cellAlloc n))
+
+theorem cell_read_before_free_some (n : Nat) :
+    cellReadBeforeFree n = some n := rfl
+
+theorem cell_read_after_free_none (n : Nat) :
+    cellReadAfterFree n = none := rfl
+
 /-- First free of a fresh cell is ok. -/
 def cellFirstFree (n : Nat) : Bool :=
   cellFreeOk (cellAlloc n)
@@ -634,5 +654,187 @@ theorem cell_first_free_ok (n : Nat) : cellFirstFree n = true := rfl
 
 /-- A second free of that same cell fails. -/
 theorem cell_second_free_fails (n : Nat) : cellSecondFree n = true := rfl
+
+/-! ### Owned linear pair (two heap objects)
+    The single cell above is not a pair. This pair is two owned cells.
+    Each is allocated once and freed once. Freeing the left cell does
+    not free the right cell. A second free of either cell fails.
+    Not all-types use-check. Not a garbage collector. Not freestanding
+    C emit. Not Slake typechecking Slake.
+    Greppable: OwnedPair, pairAlloc, pairFreeLeft, pairFreeRight,
+    pairBothLive, pairLeftSpentRightLive, pairBothSpent,
+    rejectPairUseAfterFree. -/
+
+/-- Two owned cells. Each live flag is independent. -/
+structure OwnedPair where
+  left : OwnedCell
+  right : OwnedCell
+  deriving Repr, DecidableEq
+
+/-- Allocate two owned cells. Both start live. -/
+def pairAlloc (a b : Nat) : OwnedPair :=
+  { left := cellAlloc a, right := cellAlloc b }
+
+/-- Free the left cell once. The right cell is unchanged. -/
+def pairFreeLeft (p : OwnedPair) : OwnedPair :=
+  { left := cellSpent p.left, right := p.right }
+
+/-- Free the right cell once. The left cell is unchanged. -/
+def pairFreeRight (p : OwnedPair) : OwnedPair :=
+  { left := p.left, right := cellSpent p.right }
+
+/-- Both cells of a fresh pair may still be freed once. -/
+def pairBothLive (a b : Nat) : Bool :=
+  cellFreeOk (pairAlloc a b).left && cellFreeOk (pairAlloc a b).right
+
+/-- After one free of the left cell, that cell is spent and the right
+    cell is still live. A second call of pairFreeLeft is the same
+    pure result, so both sides of the match read one free. -/
+def pairLeftSpentRightLive (a b : Nat) : Bool :=
+  match cellFreeOk (pairFreeLeft (pairAlloc a b)).left with
+  | true => false
+  | false => cellFreeOk (pairFreeLeft (pairAlloc a b)).right
+
+/-- After one free of each cell, a second free of either fails. -/
+def pairBothSpent (a b : Nat) : Bool :=
+  match cellFreeOk (pairFreeRight (pairFreeLeft (pairAlloc a b))).left with
+  | true => false
+  | false =>
+    match cellFreeOk (pairFreeRight (pairFreeLeft (pairAlloc a b))).right with
+    | true => false
+    | false => true
+
+/-- A fresh pair has two live cells. -/
+theorem pair_both_live (a b : Nat) : pairBothLive a b = true := rfl
+
+/-- Freeing the left cell once does not free the right cell. -/
+theorem pair_left_spent_right_live (a b : Nat) :
+    pairLeftSpentRightLive a b = true := rfl
+
+/-- A second free of either cell in the pair fails. -/
+theorem pair_both_spent_second_free_fails (a b : Nat) :
+    pairBothSpent a b = true := rfl
+
+/-- Use of the left cell after pairFreeLeft. none is the reject.
+    Does not delete the pair and does not free the right cell. -/
+def rejectPairUseAfterFree (a b : Nat) : Option Nat :=
+  cellRead (pairFreeLeft (pairAlloc a b)).left
+
+/-- The right cell is still readable after the left cell is freed. -/
+def pairReadRightAfterLeftFree (a b : Nat) : Option Nat :=
+  cellRead (pairFreeLeft (pairAlloc a b)).right
+
+theorem rejectPairUseAfterFree_none (a b : Nat) :
+    rejectPairUseAfterFree a b = none := rfl
+
+theorem pair_read_right_after_left_free_some (a b : Nat) :
+    pairReadRightAfterLeftFree a b = some b := rfl
+
+/-! Stage-1 calls of the shipped judgements. The labels print the
+    Check, Usage, and Option results. They do not reimplement
+    judgeUsage, rejectGrade1Discard, rejectGrade1Dup,
+    rejectGrade1AffineWeaken, checkDependentLinear,
+    runtimeUsesIgnoringType, cellSecondFree, or cellReadAfterFree. -/
+section Stage1ShippedCalls
+open SystemsLean.UseCheck
+
+private def stage1CheckRaw : Check -> String
+  | Check.ok => "ok"
+  | Check.drop => "drop"
+  | Check.doubleSpend => "doubleSpend"
+
+private def stage1CheckLabel : Check -> String
+  | Check.ok => "ACCEPTED"
+  | Check.drop => "REJECTED"
+  | Check.doubleSpend => "REJECTED"
+
+private def stage1UsageLabel : Usage -> String
+  | Usage.zero => "0"
+  | Usage.one => "1"
+  | Usage.omega => "omega"
+
+private def stage1Say (name verdict fn detail : String) : IO Unit :=
+  IO.println <|
+    "STAGE1_CASE name=" ++ name
+    ++ " verdict=" ++ verdict
+    ++ " fn=" ++ fn
+    ++ " detail=" ++ detail
+
+#eval show IO Unit from do
+  let g0 := judgeUsage Usage.zero 0
+  let g1 := judgeUsage Usage.one 1
+  let gW := judgeGradeOmega 2
+  let sum := Usage.add Usage.one Usage.one
+  let discard := rejectGrade1Discard
+  let dup := rejectGrade1Dup
+  let affine := rejectGrade1AffineWeaken
+  let mentionN := runtimeUsesIgnoringType 4 1
+  let oneBody := checkDependentLinear 1 1
+  let mentionAlone := checkDependentLinear 1 0
+  let mentionOk :=
+    mentionN == 1 && oneBody == Check.ok && mentionAlone == Check.drop
+  let second := cellSecondFree 7
+  let afterNone :=
+    match cellReadAfterFree 7 with
+    | none => true
+    | some _ => false
+  let pairNone :=
+    match rejectPairUseAfterFree 3 4 with
+    | none => true
+    | some _ => false
+  stage1Say "grade0" (stage1CheckLabel g0) "judgeUsage"
+    ("Usage.zero uses=0 toGrade=" ++ Grade.name (Usage.toGrade Usage.zero)
+      ++ " result=" ++ stage1CheckRaw g0)
+  stage1Say "grade1" (stage1CheckLabel g1) "judgeUsage"
+    ("Usage.one uses=1 toGrade=" ++ Grade.name (Usage.toGrade Usage.one)
+      ++ " result=" ++ stage1CheckRaw g1)
+  stage1Say "grade_omega" (stage1CheckLabel gW) "judgeGradeOmega"
+    ("uses=2 toGrade=" ++ Grade.name (Usage.toGrade Usage.omega)
+      ++ " result=" ++ stage1CheckRaw gW)
+  stage1Say "one_plus_one_eq_omega"
+    (if sum == Usage.omega then "ACCEPTED" else "FAIL")
+    "Usage.add"
+    ("Usage.one+Usage.one result=" ++ stage1UsageLabel sum)
+  stage1Say "discard_grade1" (stage1CheckLabel discard)
+    "rejectGrade1Discard" ("result=" ++ stage1CheckRaw discard)
+  stage1Say "dup_grade1" (stage1CheckLabel dup)
+    "rejectGrade1Dup" ("result=" ++ stage1CheckRaw dup)
+  stage1Say "affine_weaken_grade1" (stage1CheckLabel affine)
+    "rejectGrade1AffineWeaken" ("result=" ++ stage1CheckRaw affine)
+  stage1Say "result_type_mention_not_runtime_use"
+    (if mentionOk then "ACCEPTED" else "FAIL")
+    "runtimeUsesIgnoringType"
+    ("runtimeUsesIgnoringType 4 1=" ++ toString mentionN
+      ++ " checkDependentLinear 1 1=" ++ stage1CheckRaw oneBody
+      ++ " checkDependentLinear 1 0=" ++ stage1CheckRaw mentionAlone)
+  stage1Say "second_free"
+    (if second then "REJECTED" else "NOT_REJECTED")
+    "cellSecondFree" ("cellSecondFree 7=" ++ toString second)
+  stage1Say "use_after_free"
+    (if afterNone && pairNone then "REJECTED" else "NOT_REJECTED")
+    "cellReadAfterFree"
+    ("cellReadAfterFree 7 none=" ++ toString afterNone
+      ++ " rejectPairUseAfterFree 3 4 none=" ++ toString pairNone)
+  IO.println <|
+    "STAGE1_HELD name=allTypesUseCheckDone value="
+    ++ toString allTypesUseCheckDone
+  pure ()
+
+#guard judgeUsage Usage.zero 0 == Check.ok
+#guard judgeUsage Usage.one 1 == Check.ok
+#guard judgeGradeOmega 2 == Check.ok
+#guard Usage.add Usage.one Usage.one == Usage.omega
+#guard rejectGrade1Discard == Check.drop
+#guard rejectGrade1Dup == Check.doubleSpend
+#guard rejectGrade1AffineWeaken == Check.drop
+#guard runtimeUsesIgnoringType 4 1 == 1
+#guard checkDependentLinear 1 1 == Check.ok
+#guard checkDependentLinear 1 0 == Check.drop
+#guard cellSecondFree 7 == true
+#guard cellReadAfterFree 7 == (none : Option Nat)
+#guard rejectPairUseAfterFree 3 4 == (none : Option Nat)
+#guard allTypesUseCheckDone == false
+
+end Stage1ShippedCalls
 
 end SystemsLean.LinearUseFail
