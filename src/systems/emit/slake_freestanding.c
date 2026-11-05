@@ -10948,6 +10948,280 @@ static int slake_lean_def_let_scale_if_record(const char *text,
   return 1;
 }
 
+/* 1 when *io is parameter `which`, a dot, and the field span already
+ * read. Whitespace may sit around the dot. A second dot is 0. The
+ * receiver is that parameter. No name spelling is fixed. No heap.
+ */
+static int slake_lean_join_two_usage_same_field(const char *text,
+    unsigned long n, unsigned long *io, const unsigned long *param_b,
+    const unsigned long *param_e, int param_n, int which,
+    unsigned long field_b, unsigned long field_e)
+{
+  unsigned long recv_b;
+  unsigned long recv_e;
+  unsigned long got_b;
+  unsigned long got_e;
+
+  if (text == 0 || io == 0 || param_b == 0 || param_e == 0
+      || param_n != 2 || which < 0 || which > 1 || field_e <= field_b) {
+    return 0;
+  }
+  if (slake_lean_let_scale_if_record_proj(text, n, io, &recv_b, &recv_e,
+      &got_b, &got_e) != 1) {
+    return 0;
+  }
+  if (slake_lean_match_nil_cons_span_eq(text, recv_b, recv_e,
+      param_b[which], param_e[which]) != 1) {
+    return 0;
+  }
+  if (slake_lean_match_nil_cons_span_eq(text, got_b, got_e, field_b,
+      field_e) != 1) {
+    return 0;
+  }
+  return 1;
+}
+
+/* 1 for one record field whose right-hand side joins the two
+ * parameters by one remembered bare callee. The field name, `:=`,
+ * that callee, the first parameter, a dot, that same field, the
+ * second parameter, a dot, and that same field. The callee is not a
+ * parameter and is not the field. The callee is a def this walk
+ * already judged. Writes the field span and the callee span. No name
+ * spelling is fixed. No heap. This function does not call
+ * slake_lean_remember_def and does not call
+ * slake_check_kernel_declaration.
+ */
+static int slake_lean_join_two_usage_field_call(const char *text,
+    unsigned long n, unsigned long *io, const unsigned long *param_b,
+    const unsigned long *param_e, int param_n,
+    const struct slake_lean_judged_def *judged, int judged_n,
+    unsigned long *field_b, unsigned long *field_e,
+    unsigned long *callee_b, unsigned long *callee_e)
+{
+  if (text == 0 || io == 0 || field_b == 0 || field_e == 0
+      || callee_b == 0 || callee_e == 0 || param_n != 2) {
+    return 0;
+  }
+  if (slake_lean_let_scale_if_record_name(text, n, io, field_b,
+      field_e) != 1) {
+    return 0;
+  }
+  if (slake_lean_match_nil_cons_is_param(text, *field_b, *field_e, param_b,
+      param_e, param_n) == 1) {
+    return 0;
+  }
+  if (slake_lean_if_match_grade_op(text, n, io, (unsigned char)':',
+      (unsigned char)'=') != 1) {
+    return 0;
+  }
+  if (slake_lean_let_scale_if_record_name(text, n, io, callee_b,
+      callee_e) != 1) {
+    return 0;
+  }
+  if (slake_lean_match_nil_cons_is_param(text, *callee_b, *callee_e, param_b,
+      param_e, param_n) == 1
+      || slake_lean_match_nil_cons_span_eq(text, *callee_b, *callee_e,
+          *field_b, *field_e) == 1) {
+    return 0;
+  }
+  if (slake_lean_if_match_grade_remembered(text, n, *callee_b, *callee_e,
+      judged, judged_n) != 1) {
+    return 0;
+  }
+  if (slake_lean_join_two_usage_same_field(text, n, io, param_b, param_e,
+      param_n, 0, *field_b, *field_e) != 1) {
+    return 0;
+  }
+  if (slake_lean_join_two_usage_same_field(text, n, io, param_b, param_e,
+      param_n, 1, *field_b, *field_e) != 1) {
+    return 0;
+  }
+  return 1;
+}
+
+/* 1 for one record field whose right-hand side joins the two
+ * parameters with `||`. The field name, `:=`, the first parameter,
+ * a dot, that same field, `||`, the second parameter, a dot, and
+ * that same field. The field is not a parameter. Writes the field
+ * span. No name spelling is fixed. No heap.
+ */
+static int slake_lean_join_two_usage_field_or(const char *text,
+    unsigned long n, unsigned long *io, const unsigned long *param_b,
+    const unsigned long *param_e, int param_n, unsigned long *field_b,
+    unsigned long *field_e)
+{
+  if (text == 0 || io == 0 || field_b == 0 || field_e == 0 || param_n != 2) {
+    return 0;
+  }
+  if (slake_lean_let_scale_if_record_name(text, n, io, field_b,
+      field_e) != 1) {
+    return 0;
+  }
+  if (slake_lean_match_nil_cons_is_param(text, *field_b, *field_e, param_b,
+      param_e, param_n) == 1) {
+    return 0;
+  }
+  if (slake_lean_if_match_grade_op(text, n, io, (unsigned char)':',
+      (unsigned char)'=') != 1) {
+    return 0;
+  }
+  if (slake_lean_join_two_usage_same_field(text, n, io, param_b, param_e,
+      param_n, 0, *field_b, *field_e) != 1) {
+    return 0;
+  }
+  if (slake_lean_if_match_grade_op(text, n, io, (unsigned char)'|',
+      (unsigned char)'|') != 1) {
+    return 0;
+  }
+  if (slake_lean_join_two_usage_same_field(text, n, io, param_b, param_e,
+      param_n, 1, *field_b, *field_e) != 1) {
+    return 0;
+  }
+  return 1;
+}
+
+/* 1 for the whole join-of-two-usages record. *io starts on `{` and
+ * advances past `}`. The body is `{`, three call fields, one `||`
+ * field, then `}`. The first callee differs from the callee of the
+ * next two fields, and those two fields share that callee. The four
+ * field names differ. Each callee is a def this walk already judged.
+ * The def has exactly two parameters. No name spelling is fixed. No
+ * heap. This function does not call slake_lean_remember_def and does
+ * not call slake_check_kernel_declaration.
+ */
+static int slake_lean_join_two_usage_record(const char *text,
+    unsigned long n, unsigned long *io, const unsigned long *param_b,
+    const unsigned long *param_e, int param_n,
+    const struct slake_lean_judged_def *judged, int judged_n)
+{
+  unsigned long f0_b;
+  unsigned long f0_e;
+  unsigned long c0_b;
+  unsigned long c0_e;
+  unsigned long f1_b;
+  unsigned long f1_e;
+  unsigned long c1_b;
+  unsigned long c1_e;
+  unsigned long f2_b;
+  unsigned long f2_e;
+  unsigned long c2_b;
+  unsigned long c2_e;
+  unsigned long f3_b;
+  unsigned long f3_e;
+
+  if (text == 0 || io == 0 || param_b == 0 || param_e == 0 || param_n != 2) {
+    return 0;
+  }
+  if (slake_lean_if_match_grade_byte(text, n, io, (unsigned char)'{') != 1) {
+    return 0;
+  }
+  if (slake_lean_join_two_usage_field_call(text, n, io, param_b, param_e,
+      param_n, judged, judged_n, &f0_b, &f0_e, &c0_b, &c0_e) != 1) {
+    return 0;
+  }
+  if (slake_lean_join_two_usage_field_call(text, n, io, param_b, param_e,
+      param_n, judged, judged_n, &f1_b, &f1_e, &c1_b, &c1_e) != 1) {
+    return 0;
+  }
+  if (slake_lean_match_nil_cons_span_eq(text, f1_b, f1_e, f0_b, f0_e) == 1
+      || slake_lean_match_nil_cons_span_eq(text, c1_b, c1_e, c0_b,
+          c0_e) == 1) {
+    return 0;
+  }
+  if (slake_lean_join_two_usage_field_call(text, n, io, param_b, param_e,
+      param_n, judged, judged_n, &f2_b, &f2_e, &c2_b, &c2_e) != 1) {
+    return 0;
+  }
+  if (slake_lean_match_nil_cons_span_eq(text, f2_b, f2_e, f0_b, f0_e) == 1
+      || slake_lean_match_nil_cons_span_eq(text, f2_b, f2_e, f1_b,
+          f1_e) == 1
+      || slake_lean_match_nil_cons_span_eq(text, c2_b, c2_e, c1_b,
+          c1_e) != 1) {
+    return 0;
+  }
+  if (slake_lean_join_two_usage_field_or(text, n, io, param_b, param_e,
+      param_n, &f3_b, &f3_e) != 1) {
+    return 0;
+  }
+  if (slake_lean_match_nil_cons_span_eq(text, f3_b, f3_e, f0_b, f0_e) == 1
+      || slake_lean_match_nil_cons_span_eq(text, f3_b, f3_e, f1_b,
+          f1_e) == 1
+      || slake_lean_match_nil_cons_span_eq(text, f3_b, f3_e, f2_b,
+          f2_e) == 1) {
+    return 0;
+  }
+  if (slake_lean_if_match_grade_byte(text, n, io, (unsigned char)'}') != 1) {
+    return 0;
+  }
+  return 1;
+}
+
+/* 1 when the body is the form slake_lean_join_two_usage_record accepts
+ * and nothing else. 0 for every other body. Return 1 is the only
+ * code the caller records. A prefix is 0 because
+ * slake_lean_no_more_body must return 1. A body that starts with
+ * let, if, match, or `|` is 0. A record of empty lists or the tokens
+ * true and false is 0. One identifier is 0. The def has exactly two
+ * parameters and those two names differ. No name spelling is fixed.
+ * No heap. This function does not call slake_lean_remember_def and
+ * does not call slake_check_kernel_declaration.
+ */
+static int slake_lean_def_join_two_usage_record(const char *text,
+    unsigned long n, unsigned long tok_at,
+    const struct slake_lean_judged_def *judged, int judged_n)
+{
+  unsigned long assign_at;
+  unsigned long token_at;
+  unsigned long name_b;
+  unsigned long name_e;
+  unsigned long param_b[32];
+  unsigned long param_e[32];
+  unsigned long i;
+  int param_n;
+  unsigned char c;
+
+  if (text == 0 || tok_at >= n) {
+    return 0;
+  }
+  if (slake_lean_def_proof_at(text, n, tok_at, &assign_at, &token_at) != 1) {
+    return 0;
+  }
+  c = (unsigned char)text[token_at];
+  if (c == (unsigned char)'|') {
+    return 0;
+  }
+  if (slake_q_at_word(text, n, token_at, "match", 5ul) == 1
+      || slake_q_at_word(text, n, token_at, "true", 4ul) == 1
+      || slake_q_at_word(text, n, token_at, "false", 5ul) == 1
+      || slake_q_at_word(text, n, token_at, "if", 2ul) == 1
+      || slake_q_at_word(text, n, token_at, "let", 3ul) == 1) {
+    return 0;
+  }
+  if (c != (unsigned char)'{') {
+    return 0;
+  }
+  if (slake_lean_match_nil_cons_params(text, n, tok_at, &name_b, &name_e,
+      param_b, param_e, 32, &param_n) != 1) {
+    return 0;
+  }
+  if (param_n != 2) {
+    return 0;
+  }
+  if (slake_lean_match_nil_cons_span_eq(text, param_b[0], param_e[0],
+      param_b[1], param_e[1]) == 1) {
+    return 0;
+  }
+  i = token_at;
+  if (slake_lean_join_two_usage_record(text, n, &i, param_b, param_e, param_n,
+      judged, judged_n) != 1) {
+    return 0;
+  }
+  if (slake_lean_no_more_body(text, n, i) != 1) {
+    return 0;
+  }
+  return 1;
+}
+
 /* Code lines only. A -- line, a /- -/ span, a slash-star span, a
  * slash-slash line, a quote, and a raw string are not code.
  * Each top-level theorem, def, or axiom is judged in source order.
@@ -11276,6 +11550,25 @@ static int slake_lean_def_let_scale_if_record(const char *text,
  * if-match-grade shape are 0. One identifier is 0. No name spelling
  * is fixed. This arm does not call slake_lean_remember_def and does
  * not call slake_check_kernel_declaration.
+ * The join of two usages is its own arm. It is called only when the
+ * let-scale if-record arm does not return 1. It is not merged into
+ * that arm, the record literal arm, the if-match-grade arm, or any
+ * earlier arm. The body is `{`, three fields, then one field, then
+ * `}`. Each of the first three fields is one bare name, `:=`, one
+ * remembered bare name, the first parameter, a dot, that same field,
+ * the second parameter, a dot, and that same field. The fourth field
+ * is one bare name, `:=`, the first parameter, a dot, that same
+ * field, `||`, the second parameter, a dot, and that same field. The
+ * def has exactly two parameters and those two names differ. The
+ * first callee differs from the callee of the next two fields, and
+ * those two fields share that callee. The four fields differ. None
+ * of them is a parameter. Return 1 records the def. Return 0 does
+ * not record and returns 7. A prefix is 0 because nothing may follow
+ * the body. A body that starts with let, if, match, or `|` is 0. A
+ * record of empty lists or the tokens true and false is 0. One
+ * identifier is 0. No name spelling is fixed. This arm does not call
+ * slake_lean_remember_def and does not call
+ * slake_check_kernel_declaration.
  * Return 6 is not return 0. Return 5 for any other theorem proof token.
  * Return 7 for an unjudged def body or an axiom. Return 7 is not an
  * accept. Return 2 when no theorem, def, or axiom is present.
@@ -11328,6 +11621,7 @@ static int slake_lean_theorem_judgment(const char *text, unsigned long n,
   int all_snd_eq_code;
   int if_match_grade_code;
   int let_scale_code;
+  int join_two_code;
   int proof_code;
   int opened_raw;
   struct slake_lean_judged_def judged[128];
@@ -11977,10 +12271,31 @@ static int slake_lean_theorem_judgment(const char *text, unsigned long n,
                                                             judged, &judged_n);
                                                         saw_plain_string = 1;
                                                       } else {
-                                                        slake_lean_decl_line(
-                                                            text, n, tok_start,
-                                                            fail_b, fail_e);
-                                                        return 7;
+                                                        /* Join of two usages
+                                                         * runs only when the
+                                                         * let-scale if-record
+                                                         * arm does not return
+                                                         * 1. Return 1 records
+                                                         * the def. Any other
+                                                         * return does not
+                                                         * record and returns
+                                                         * 7.
+                                                         */
+                                                        join_two_code =
+                                                            slake_lean_def_join_two_usage_record(
+                                                                text, n, tok_start,
+                                                                judged, judged_n);
+                                                        if (join_two_code == 1) {
+                                                          slake_lean_remember_def(
+                                                              text, n, tok_start,
+                                                              judged, &judged_n);
+                                                          saw_plain_string = 1;
+                                                        } else {
+                                                          slake_lean_decl_line(
+                                                              text, n, tok_start,
+                                                              fail_b, fail_e);
+                                                          return 7;
+                                                        }
                                                       }
                                                     }
                                                   }
