@@ -14,7 +14,7 @@
   - Contrast: MULT-1 Token in ConsumeToken is once-use by contract; classic Lean
     does not enforce that either -- Systems Lean freestanding host will.
 
-  Red/green: ./src/lean4/check.sh presence gate; Lake when toolchain installed.
+  Red/green: just lean-side presence gate; Lake when toolchain installed.
   Module must stay ASCII. Follow AGENTS.md language rules (no banned metaphor names).
 -/
 

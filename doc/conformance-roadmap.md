@@ -1,6 +1,6 @@
 # Conformance roadmap
 
-This roadmap is not specification 0002. The specification is `/home/hunter/Projects/surmount/specs/0002_Systems_Lean.lean`. This file only names remaining work toward that specification. It does not copy the specification encoding.
+This roadmap is not specification 0002. The specification is `/home/hunter/Projects/surmount/specs/0002_Systems_Lean.lean`. This file only names remaining work toward that specification. It does not copy the specification encoding. The build and check surface is an idiomatic Nix flake (`packages`, `apps`, `checks`) behind a thin justfile (`just build` is `nix run .#product-wire-write`; Wave 1 is `just check-remote`).
 
 The Slake bootstrap typecheck is remaining work and is not finished (Clause 3.10, Clause 4.2 item 7, and Clause 5 item 7).
 

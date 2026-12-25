@@ -16,7 +16,7 @@
   - Classic Lean does not erase Nat the way Idris quantity 0 does (ERASE-PROP).
     Names and docs are the contract until Systems Lean mult 0 is the host.
 
-  Red/green: ./src/lean4/check.sh presence gate; Lake when toolchain installed.
+  Red/green: just lean-side presence gate; Lake when toolchain installed.
   Module must stay ASCII. Follow AGENTS.md language rules (no banned metaphor names).
 -/
 

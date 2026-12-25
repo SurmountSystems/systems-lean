@@ -30,7 +30,7 @@
     still no MULT-1 enforcement.
   - MULT-1 is not enforced by classic Lean; axioms are honesty markers only.
 
-  Red/green: `./src/lean4/check.sh` presence gate always; Lake elaborator when
+  Red/green: just lean-side presence gate always; Lake elaborator when
   lean+lake and the pinned lean-toolchain are already installed (no network).
   Module must stay ASCII.
 -/
