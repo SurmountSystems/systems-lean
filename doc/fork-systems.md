@@ -86,18 +86,16 @@ Authoritative ledger: `RESIDUAL-systems.md` (this list is a paste prompt snapsho
    residual free; no EMIT_MODULE reintroduction; no new EMIT_* residual C stages.
 2. **Done (partial):** SYSTEMS_LEAN_HOST Mult..SelfHostBody (see host-partial-inventory.md);
    SelfHostBody folds Mult..Out emit readiness; claim B freestanding product self-host
-   complete **true**; product residual free **false**; Lake host still used.
+   complete is **false for the finish line** (Operator 2026-11-06). The 2026-08 Lean flag may still read true. That flag is not Slake typechecking Slake. A phrase scan is not that typecheck. Lake host still used.
    Host theorem mill under current surface is **exhausted** (not residual re-open).
-3. **Open:** **Residual free bar inventory** (plan Step 1). Trust residual /
-   `WATCHER.md` over this paste after compaction. Do **not** invent unrelated Names.
+3. **Open:** the finish line. Slake does not yet typecheck Slake. Trust `RESIDUAL-systems.md` and `doc/SESSION-HANDOFF.md` over this paste after compaction. Do not write `WATCHER.md`. Do **not** invent unrelated Names.
 4. **Living product program:** `.agents/plans/plan-residual-free-freestanding.md`
    (residual free + linear freestanding). Historical six-claims snapshot:
    `.agents/plans/plan-close-six-claims.md` (section 0 living tip wins). Residual
    schema: `plan-unambiguous-residual-work.md`.
-5. **Living tip:** complete true; free false; Lake host remains; long-file campaign
-   parked hygiene; free claim only when free bar + honesty modules agree.
+5. **Living tip:** the 2026-08 complete flag is not the finish line. Slake does not yet typecheck Slake. Lake host remains.
 6. Do not touch out/llvm-ir or CompCert PROVABLY until residual and evidence allow.
-7. Every durable slice: update residual + WATCHER + SESSION-HANDOFF + ownership/README as
+7. Every durable slice: update residual + SESSION-HANDOFF + ownership/README as
    needed (AGENTS.md **Document slices so they survive compaction**); gates:
    systems-host / systems-emit-wire / hygiene / systems-lake / systems-cc-probe / just check.
    Host Lean slices: load `.agents/skills/lean4` (draft/prove/review/doctor).

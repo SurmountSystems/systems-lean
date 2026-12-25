@@ -1,5 +1,7 @@
 # Plan: Remaining residual reseed (companion)
 
+Operator 2026-11-06, read before the sentences below. The finish line is Slake typechecking Slake, freestanding, no garbage collector, then Lean 4.35 with 32 running threads in one process, then Mathlib v4.35.0. Sentences that say freestanding product self-host complete is true are the 2026-08 host-recipe flag. That flag is not this finish line. A phrase scan is not a typecheck. Do not write WATCHER.md. The Operator deleted it. Living status is RESIDUAL-systems.md and doc/SESSION-HANDOFF.md.
+
 ASCII only. Plain American English. Complete sentences.
 
 **Kind:** short living reseed of accomplished work and remaining residual tasks.
@@ -73,7 +75,7 @@ Inventory: `.agents/reports/plan-remaining-smallest-first-2026-08-11.md`. S8 rep
 
 ### Product and seals
 
-- Freestanding product self-host **complete true**; product residual free **true**.
+- Freestanding product self-host was marked **complete true** in 2026-08. That flag is not the finish line (Operator 2026-11-06). Product residual free is an old flag.
 - Product path StillUsesLake / DependsOnLake **false** (M6 + lake proof).
 - Freestanding path **M0-M6 closed**; official wire is `just build` / Out freestanding C.
 - **PROVABLY true** with CompCert product matrix; recipe in **`just check`**

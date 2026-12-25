@@ -33,11 +33,19 @@ Living leftover lives in `RESIDUAL-systems.md` Open. Do not write `WATCHER.md`.
 
 ## Status
 
+Operator 2026-11-05, central dogma, no loopholes. The emit is freestanding, garbage-collector-free, ahead-of-time C produced by Lean 4.35. Hand-written C, a stamp, and a Nix build of a hand edit are not that emit. Horizon git is the source of record. Commit `36f5b103eb3345ed8b2ff1ee2d0a1922de98f40b` (message `wip`, HB-1 ahead of origin by 1) preserves the hand-written joinUsage arm in `src/systems/emit/slake_freestanding.c`, sha256 `76fff988dfd1abd5c25d34718878d8896ce4839a80575c8ea2d543745dd81b0e`, 430127 bytes. The working tree matches that commit. Do not reset it. Do not push it. A judgment is written in Systems Lean under `src/systems/SystemsLean/`. That emit C file is not hand-appended for the next definition. A C diff with no Lean diff is a process failure. The preserved commit is a record of the arm that was typed by hand. It is not permission to type the next arm. One Nix build on surmount-1 follows a Lean change that produces the emit. Then `Mult.lean` and `SafeC.lean` run twice on that binary. The source-typecheck count stays 0 unless both files exit 0 on both passes and every declaration was judged. Lean 4.35 and Mathlib stay off until that. A report quotes the command, the path, the sha256, the exit code, and the first failure line. No command has been shown that reads Lean and writes `slake_freestanding.c`. Until that command is the writer, do not edit the C file and do not call a Nix build of a hand edit compiler output.
+
+Operator 2026-11-06. The phrase-scan splice is rejected. `scc .` printed 2,969 Lean files, 785,779 lines, 459,198 code. `wc` counted 785,090 Lean lines under `src/systems` (2,960 files). `ref/lean4` has 7,070 Lean files and was outside that scc total. `lam pts 1` does not run this corpus. Do not add another splice. Do not substitute a toy file of four canned cases. Lean 4.35 has to elaborate the existing quantitative judgment on term values. Source typechecks stay 0, 0, and 0 until both passes judge every declaration.
+
 Operator 2026-11-05: Lake produces Slake before Mathlib. Do not skip to Mathlib. Slake keeps debug and trace logs. Watch each Slake process for 32 threads in that one process and quote every thread state and wchan.
 
 2026-11-05: Coordinator 01a1aa2c-6be1-733d-8aa8-aba67a9eaef3 is running the shipped one7 checker on the seven named Mathlib v4.35.0 obligation paths. The previous specialist died repeating a sentence after those remote runs and before mathlib.log gained MATHLIB-KERNEL-OBLIGATIONS-MATHLIB-FILES-20261105. Run the named files. Do not scan the tree.
 
-2026-11-05 self-host: one7 sha256 14ba5f5e5525d1cf6cc5f1ff7595ed311297eddf6848c6a833aa348773847674, 46240 bytes, accepted the remote emit, Mult.lean, and SafeC.lean twice each with accepted exactly-once. Live samples were R+D 2, not 32. Remote C sha256 e3c5eff281e186c30294f71e11df485e16860248c98bfa9b7a7f905a78a323b9 is not horizon C sha256 a8ece410a7a8d634fd92d14d944e472cdf535fad8c55b7f84d7a9550097b44ad. Criterion 2 is not passed.
+2026-11-05 self-host record, not a pass: one7 sha256 14ba5f5e5525d1cf6cc5f1ff7595ed311297eddf6848c6a833aa348773847674, 46240 bytes, printed accepted exactly-once on the remote emit, Mult.lean, and SafeC.lean. That print is the phrase checker. It is not Slake typechecking Slake. Live samples were R+D 2, not 32 running threads. Criterion 2 is not passed. Do not extend that binary.
+
+2026-11-06 host elaboration, not the freestanding emit: `lake build SystemsLean.CheckQuantitativeGrade` with `/nix/store/4bfysnfphwfi7yy4rx1plkr51c2q0s92-lean4-4.35.0/bin/lake` exited 0. `#eval` of `checkQuantitativeGrade` printed the four verdicts. The Lake IR C contained `lean_inc`. Source typechecks on the freestanding checker stay 0, 0, and 0.
+
+Every later paragraph in this Status that prints accepted exactly-once is a phrase-checker log. That print is not a pass of Slake typechecking Slake, not a Lean 4.35 typecheck, and not a Mathlib typecheck. The hashes stay as the record of which binary printed the phrase. R+D of 2 is not the 32-thread pass. Five live samples of 32 threads in R, while the pid exists, are that pass.
 
 2026-11-05 store build: nix-build printed /nix/store/akll7fy9qi17679bn0wixwh7jf1ihm02-qtt-grade-check-20261105. The binary is bin/qtt-grade-check, sha256 0a2dba9872df0d5cea37efcbe205b924cf881a16d04ff9b4bf280be0f926973b, 45944 bytes, compiled from horizon C a8ece410. Mult.lean and SafeC.lean each exited 0 twice with accepted exactly-once. slake_freestanding.c exited 1 twice with linear value not used and linear value used twice. Every live sample was R+D 2, three threads, not 32. Lean 4.35 and Mathlib were not claimed.
 
@@ -80,7 +88,7 @@ The 2026-10-26 Lake build of slake-check-pool, slake-memory-pair, and slake-chec
 The three Lake executables slake-check-pool, slake-memory-pair, and slake-check-record were not built. scheduler-run-1.log and scheduler-run-2.log were not written. memory-run.log and report-gate.log were not written. The decision file on both trees was last recorded as sha256 c81ae1a98d79e9daa9593bfe81e0fe36c2f5a4b8140a37f2c0ca147c6491c864. The exit-0 elaboration in decision-guards.log is the older hash 36e31c0ffa14fa669a402c5f47cbee4553c317e70e1ff066263be3fb4ed99678. The current hash has not been re-elaborated. Foreign lake builds on surmount-1 blocked the build. They were not killed. Hollow guards stay in the source. The proposed replacements were not applied. One is `#guard startedIndices (schedulePool (moduleNames 40) []) == List.range 32` for the concurrentChecks guard. The other is `#guard ceilingAllows slakeBootstrapBytes == true` for the byte-count guard. The second replacement still does not measure the ELF. Once a fresh process snapshot shows those foreign lake processes are gone, build the three Lake targets with the pinned toolchain from /home/nixbuilder/iso, then run the documented scheduler command twice on SimdTargetFeatures and SlakeCheckLogCompare. Do not flip slakeOwnsPackageTypecheck, FullHost, or occupancy. Do not claim the package accepted. The quoted pool log remains WALK_DONE names=2801 pass=2777 fail=24.
 
 The gate `nix/lean-string-slice-copy` exists and still fail-closes a
-Slice-without-`.copy` miss. Edmonton owns that eval. Do not re-eval.
+Slice-without-`.copy` miss. Per `/home/hunter/Projects/surmount/specs/0016_Hierarchical_Subagents.md`, the main session does not do the work and spawns an L2; an L2's first action is to spawn an L3 and the L2 does not grep, SSH, or edit; an L3 does not spawn. Do not re-eval.
 
 `WATCHER.md` is absent. Do not recreate it. Repeated miss: append instead of
 replace.
@@ -97,7 +105,7 @@ Do not emit a next implement prompt.
 |----------|--------|
 | Living leftover | Lean 4.35 leftover, not done. Do not mint a dest |
 | Independently reviewed ELF | `/nix/store/97p32bdbdw6v79yxydi1y4s4s39ksp8j-slake-bootstrap` (149467016 bytes) |
-| Slice-without-copy gate | `nix/lean-string-slice-copy` exists. Edmonton owns the eval |
+| Slice-without-copy gate | `nix/lean-string-slice-copy` exists. Per `/home/hunter/Projects/surmount/specs/0016_Hierarchical_Subagents.md`, the main session does not do the work and spawns an L2; an L2's first action is to spawn an L3 and the L2 does not grep, SSH, or edit; an L3 does not spawn. |
 | WATCHER.md | deleted. Living leftover is residual Open |
 | Old day guesses | Retired 2026-11-05. They are not a schedule and they are not status. Do not print them. |
 | Occupancy / mills / FullHost | occupancy 49; mills 55 through 69; FullHost false |

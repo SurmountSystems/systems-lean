@@ -1,5 +1,7 @@
 # CompCert product matrix measured results (2026-08-02)
 
+Operator 2026-11-06. A table below that says freestanding product self-host complete is true records the 2026-08 host-recipe flag. It is not the finish line. Slake does not yet typecheck Slake. A phrase scan is not a typecheck. CompCert PROVABLY is not that typecheck.
+
 Kind: analysis only. Not residual free. Not PROVABLY. Not host residual free.
 Not LLVM unlock. Not permission to flip `provablyUnlocked` true.
 

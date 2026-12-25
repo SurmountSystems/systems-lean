@@ -1,5 +1,7 @@
 # Plan: Full readiness program -- status reseed (accomplished + remaining)
 
+Operator 2026-11-06, read before the sentences below. The finish line is Slake typechecking Slake, freestanding, no garbage collector, then Lean 4.35 with 32 running threads in one process, then Mathlib v4.35.0. A table cell that says freestanding product self-host complete is true is the 2026-08 host-recipe flag. That flag is still true in SelfApplyFs. It is not this finish line. A phrase scan is not a typecheck. Do not write WATCHER.md. The Operator deleted it. Living status is RESIDUAL-systems.md and doc/SESSION-HANDOFF.md.
+
 **Date:** 2026-08-11 (status reseed after S1-S8; residual authority wins)
 **Kind:** living status of the full readiness program; not a new product direction
 **Project:** Systems Lean / Slake
@@ -303,7 +305,7 @@ Close every **in-scope** not-ready item with checkable evidence so a world annou
 | Item | Status | Evidence |
 |------|--------|----------|
 | Freestanding product residual free | true | residual living tip; SelfApplyFs |
-| Freestanding product self-host complete | true | claim B |
+| Freestanding product self-host complete | false for the finish line (Operator 2026-11-06). The 2026-08 flag in SelfApplyFs is still true. | not claim B closed |
 | Product StillUsesLake / DependsOnLake | false | M6 phase 2 + lake proof |
 | Host elaborator residual free (free bar a) | claimed | F1 dual-ok; FullHost false |
 | PROVABLY | true | CompCert product matrix in `just check` |

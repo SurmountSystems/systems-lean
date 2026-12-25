@@ -1,5 +1,7 @@
 # Freestanding self-host acceptance (SELF-HOST)
 
+Operator 2026-11-06. This file's historical acceptance notes are not the finish line. Slake does not yet typecheck Slake. A checker that returns success because source text contains a baked phrase is not acceptance. The quantitative judgment is `SystemsLean.Mult.checkQuantitativeGrade`. Freestanding C is ahead-of-time output of that judgment with explicit allocate and free and no garbage collector. Host C that contains `lean_inc` is not that output. Older "accepted exactly-once" log lines from a phrase-scanning ELF do not close this file.
+
 **Greppable:** SELF-HOST, SELF-HOST-ACCEPTANCE, SLAKE_SELF_HOST_KERNEL_MULT_V0,
 SELF-HOST-KERNEL-MULT, SLAKE_SELF_HOST_EMIT_MULT_V0, HOST-EMIT-MULT,
 SELF-HOST-EMIT-MULT, SLAKE_SELF_HOST_EMIT_LINEAR_V0, HOST-EMIT-LINEAR,
@@ -257,21 +259,15 @@ SLAKE_EMIT_FREESTANDING_C_V0, defined freestanding compile step, RUNTIME-FS
 
 ### Living tip wins (reseed)
 
-Claim flags below (and the **Living tip** table after companions) are the only
-**current** product status voice on this map. Closed Track 3 / claim B partial
-B2..B40 land-time essays (including historical "complete stays false" / perform
-claimed false walls) live in `self-host-product-path-archive.md`. Do **not**
-re-read land-time partial prose as living complete/free/PROVABLY/llvm false.
+**Operator 2026-11-06.** Claim flags below record the 2026-08 host-recipe flag. `SelfApplyFs.freestandingProductSelfHostComplete` is still `true` in source. That flag is not the finish line. Slake does not yet typecheck Slake. A phrase scan is not that typecheck. The quantitative judgment is `SystemsLean.Mult.checkQuantitativeGrade`. Host C that contains `lean_inc` is not the freestanding emit. Closed Track 3 / claim B partial B2..B40 essays live in `self-host-product-path-archive.md`. Do not read those essays as permission to splice phrases.
 
 **North star:** Systems Lean / Slake compiles a defined freestanding surface to
 runtimeless freestanding C with no classic Lean managed runtime on the product
-wire. Claim B freestanding product self-host **complete** is **true** (living
-tip). Claim A product residual free is **true**. PROVABLY and llvm unlock are
-**true** (not full backend / not host free / not proof complete / not full Slake
-self-application of every product source).
+wire. That compile is not done. Measured freestanding source typechecks are
+0 Slake sources, 0 Lean 4.35 sources, and 0 Mathlib sources.
 
-**Capability status (short, living):** Mult..Body host-owned emit + freestanding
-path parity (partial growth); SelfApplyFs claim B complete true; LlvmHold unlock
+**Capability status (short):** Mult..Body host-owned emit + freestanding
+path parity (partial growth); the 2026-08 SelfApplyFs complete flag is still true and is not the finish line; LlvmHold unlock
 true; DualResidual product free true + host residual free claimed (F1 dual-ok;
 remains false; FullHost false); SelfHostBody defined compile step under gates;
 product path Lake pins false after M6. Detail essays: product-path archive +
@@ -302,13 +298,13 @@ Related: `SystemsLean/SelfHost.lean` (direction canary only),
 `SystemsLean/ParityEmit.lean` (Emit freestanding path parity Mult+Linear+Types+Program+Emit),
 `SystemsLean/SelfApply.lean` (host self-application readiness),
 `SystemsLean/SelfApplyFs.lean` (freestanding extract/body path + Mult..Emit parity;
-living tip freestandingProductSelfHostComplete **true** claim B),
+the 2026-08 flag `freestandingProductSelfHostComplete` is still **true** here and is not the finish line),
 `SystemsLean/LlvmHold.lean` (SH6 unlock residual done: llvmUnlocked **true** + lake;
 not full backend; PROVABLY true orthogonal),
 `SystemsLean/InventoryClose.lean` (HOST-INVENTORY-CLOSE: inventory close readiness;
 local residual free false; product free owned by DualResidual),
 `SystemsLean/ProductPath.lean` (HOST-PRODUCT-PATH / CLOSE: freestanding unit/program/
-emit/join/self-host/matrix path readiness; product complete true on living tip;
+emit/join/self-host/matrix path readiness; the 2026-08 product-complete flag is not the finish line;
 local residual free false; unlock orthogonal; further alias theater held),
 `SystemsLean/DualResidual.lean` (HOST-DUAL-RESIDUAL: residualFreeClaimed **true**;
 productResidualRemains **false**; hostElaboratorResidualRemains **false**; host free
@@ -631,16 +627,17 @@ freestandingCapableOrderedRegenerate,
 RUNTIME-FS,
 UNIT_SURFACE
 
-**Status (2026-07-30 land; living tip 2026-08-01):** **claim B complete closed**
-with Full bar evidence. `SelfApplyFs.freestandingProductSelfHostComplete` is
-**true**. Short role module `SelfHostComplete.lean` dual-pins complete true with
-Full + ownership-claimed + perform-claimed + official dual-eq WRITE. residual
-free **true** (claim A); host residual free **claimed** (F1 dual-ok; remains false;
-FullHost false); llvm **true** (unlock residual; not full backend); PROVABLY
-**true** after evidence residual (product CompCert matrix + lake pin proof).
-Product path StillUsesLake/DependsOnLake **false** after M6 phase 2 lake proof.
-Diagnostic / bootstrap Lake may still elaborate host; FreestandingEmit is **not**
-the official product writer.
+**Status (Operator 2026-11-06):** claim B is **false for the finish line**.
+`SelfApplyFs.freestandingProductSelfHostComplete` is still `true` in source.
+`SelfHostComplete.lean` still dual-pins that 2026-08 flag with Full +
+ownership-claimed + perform-claimed + official dual-eq WRITE. That flag is
+not Slake typechecking Slake. A phrase scan is not that typecheck. Do not
+flip the Lean bool in a documentation pass. The land that counts is
+freestanding allocate/free C of `SystemsLean.Mult.checkQuantitativeGrade`,
+then both passes of `Mult.lean` and `SafeC.lean` with every declaration
+judged. Source typechecks stay 0, 0, and 0 until then.
+
+Operator 2026-11-06. Rows marked MET below are the 2026-08 host-recipe bar. They do not close the finish line.
 
 ### Flip policy status
 
@@ -671,7 +668,7 @@ the official product writer.
 ### Commands (complete loop)
 
 ```bash
-just freestanding-self-host-complete                       # claim B complete Lake-free
+just freestanding-self-host-complete                       # 2026-08 host-recipe flag; not the finish line
 just freestanding-self-host-complete-measure               # complete measure (Lake diagnostic)
 just freestanding-step-contract-full                       # Full still green
 just freestanding-ownership-claimed                        # B40 still green
@@ -682,7 +679,7 @@ just build                                    # official dual-eq WRITE path
 
 ### Proved vs not (complete)
 
-| Proved (claim B complete + living tip) | Still false / not claimed |
+| 2026-08 flag (still true in SelfApplyFs; not the finish line) | Still false / not claimed |
 |---------------------------------------|---------------------------|
 | freestandingProductSelfHostComplete true (SelfApplyFs SSoT) | proof complete global |
 | stepContractFull true remains (Full) | full Lean 4 / mathlib elaborator parity |

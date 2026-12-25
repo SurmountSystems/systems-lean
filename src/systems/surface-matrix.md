@@ -25,8 +25,10 @@ This file is inventory prose. Executable fail-closed composition lives in
 `SystemsLean.SurfaceMatrix` (composes HOST-SELF-HOST readiness with matrix
 surface canary).
 
-**Living claim tip (do not re-open without cause):** product residual free
-**true**; freestanding product self-host complete **true**; PROVABLY **true**;
+**Living claim tip (Operator 2026-11-06):** product residual free is an old
+flag. Freestanding product self-host complete is **false** for the finish
+line. Slake does not yet typecheck Slake. A phrase scan is not that
+typecheck. PROVABLY **true**;
 product StillUsesLake/DependsOnLake **false**; host elaborator residual free
 **claimed** (F1 dual-ok; remains **false** / free claimed **true**; FullHostElaborateRemains
 **false**; product free stays distinct); `llvmUnlocked` **true** (not full backend);
@@ -98,7 +100,7 @@ inventory research).
 | Join map | **present-partial** | JoinMap.lean HOST-JOIN-MAP / SLAKE_JOIN_MAP_V0 + joinAlgUseOk | Duals read-only; stated map in join-map.md; not formal full bridge |
 | Self-host direction | **present-partial** | SelfHost.lean HOST-SELF-HOST / SLAKE_SELF_HOST_V0 | Direction readiness only; separate from claim B complete |
 | Product residual free (claim A) | **measured** | DualResidual + residual free measure; free **true** | Product free claimed; host elaborator residual free claimed separately (F1 dual-ok; not synonym) |
-| Freestanding product self-host complete (claim B) | **measured** | SelfApplyFs freestandingProductSelfHostComplete **true** + lake proof on flip; SurfaceMatrix `rowFreestandingSelfHost` = measured | Claim B closed; not residual free synonym; inventory canary matches living tip |
+| Freestanding product self-host complete (claim B) | **false for the finish line** | SelfApplyFs freestandingProductSelfHostComplete is still `true` in source. That is the 2026-08 host-recipe flag. Operator 2026-11-06: it is not Slake typechecking Slake. A phrase scan is not that typecheck. | Claim B is not closed for the finish line. Do not splice phrases because this row once said closed. |
 | Full syntax surface (Idris + Lean cores) | **open** | -- | Progressive gates only; no day-one full syntax claim |
 | Full classic elaborator parity | **measured** | SurfaceMatrix `rowFullElaborator` measured + `rowFullElaboratorMeasuredOk`; measured-bar M1-M6 met (`doc/dev/research/full-classic-elaborator-parity-measured-bar-2026-08-09.md`); package L4 four PACKAGE-ELABORATE dual-ok bands (MultExtractFoundation + MultLinearTypesProof + KernelEmitParity + **MultLinearEnv** multi-module env judgments); unit TERM Mult..Extract + PROOF Mult/Linear/Types dual-ok | Named row bar met with fail-closed dual-ok. **Not** seed-wide J1-J12 Lake-grade typecheck of full seed; not mathlib; not FullHostElaborateRemains re-true; free claimed != full Lean 4 elaborator; HostModuleCheck still PARTIAL-STRUCTURAL for most seed modules; cold lake remains diagnostic; Mult foreign link success **done** (Mult-only); residual next **Production CFG deepen** |
 | Host residual free | **measured** | DualResidual hostElaboratorResidualRemains **false**; hostElaboratorResidualFreeClaimed **true**; HostResidualShrink free dual-ok; FullHostElaborateRemains **false**; lake elaborator proof on flip | F1 free dual-ok design (`doc/dev/research/host-free-dual-ok-design-2026-08-07.md`); free bar inventory (`doc/dev/research/host-residual-free-bar-inventory-2026-08-07.md`); choice (a) living bar; not product residual free re-open; not full Lean 4 / mathlib elaborator parity; not delete Lake; not proof complete; not full llvm backend |
@@ -144,7 +146,7 @@ LlvmHold -- inventory strings match tip; not the pin SSoT alone.
   separately (F1 dual-ok; remains false / free claimed true; FullHost false);
   product free is **not** host free synonym
 - CompCert **PROVABLY claimed** (see row); orthogonal to full llvm backend
-- Freestanding product self-host complete is **claimed true** (claim B); not proof complete
+- Freestanding product self-host complete is **false for the finish line** (Operator 2026-11-06). The 2026-08 flag in `SelfApplyFs` is still `true` in source. That flag is not proof complete and not a phrase scan.
 - `llvmUnlocked` **true** with evidence; progressive Full LLVM path B **done**;
   fixture tip fullBackend **true** (Package 1 A-light); band FullBackend **false**;
   Rust IR partial + multi-band full interop pins **true**; without-classic-FFI

@@ -4,6 +4,7 @@
 # DualResidual .. SelfHostBody sit after ProductPath dual-pin.
 # NOT tip SelfApplyFs or ProductPath dual-pin rows (those stay inline in specs.nix).
 # Cold slice. Imported by ./specs.nix thin join. No bash.
+# Operator 2026-11-06. Comments that say freestandingProductSelfHostComplete true after claim B are the 2026-08 host-recipe gate. They are not the finish line. Do not rewrite the gate strings in a prose pass. Slake does not yet typecheck Slake.
 {
   # After SelfApplyFs tip, before ProductPath.
   hostSpecsHoldCloseEarly = [

@@ -4,9 +4,7 @@
 **Living tip / acceptance SSoT:** `self-host.md` (thin living index).
 **Kind:** product acceptance archive (not residual ledger; not analysis-only research).
 
-Living claim bools (complete / free / PROVABLY / Lake / host residual / llvm)
-are **not** re-decided here. Archive may still show land-time partial language;
-living tip on `self-host.md` wins.
+Operator 2026-11-06. This archive does not decide the finish line. `self-host.md` says claim B is false for that line. The 2026-08 flag `freestandingProductSelfHostComplete` may still be true in source. That flag is not Slake typechecking Slake. A phrase scan is not a typecheck. Archive essays stay historical.
 
 Greppable honesty tokens for gates stay on `self-host.md`. This file holds
 closed narrative only.

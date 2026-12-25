@@ -1,11 +1,10 @@
 # Plan: Residual-free freestanding Slake (linear types) + bootstrap
 
-ASCII only. Durable product program after claim B freestanding product self-host
-complete and product residual free (claim A). Living authority when this file
-lags: `WATCHER.md`, `RESIDUAL-systems.md`, `SelfApplyFs.lean` /
-`SelfHostComplete.lean` claim flags, `self-host.md`.
+Operator 2026-11-06, read before the sentences below. The finish line is Slake typechecking Slake, freestanding, no garbage collector, then Lean 4.35 with 32 running threads in one process, then Mathlib v4.35.0. Sentences that say freestanding product self-host complete is true, or that claim B is closed, are the 2026-08 host-recipe flag. That flag is still true in SelfApplyFs. It is not this finish line. A phrase scan is not a typecheck. Do not write WATCHER.md. The Operator deleted it. Living status is RESIDUAL-systems.md and doc/SESSION-HANDOFF.md.
 
-**Living goal (2026-08-01):** foundation free + complete + Mult bootstrap
+ASCII only. Durable product program from 2026-08. Claim B freestanding product self-host complete was marked true then. That flag is not the finish line (Operator 2026-11-06). Living authority when this file lags: `RESIDUAL-systems.md`, `doc/SESSION-HANDOFF.md`, and `self-host.md`. Do not read `WATCHER.md`. Do not treat `SelfApplyFs.freestandingProductSelfHostComplete` true as Slake typechecking Slake.
+
+**Living goal (Operator 2026-11-06):** the finish line is still open. The 2026-08-01 note said foundation free + complete + Mult bootstrap
 **S0-S3 done** under Lake. Ideal ladder **M1** unit surfaces **done**. Ideal
 ladder **M2** Mult without-Lake including Name B full Path A **done**
 (`freestandingDriverComplete` **true**; host-cc `slake-mult-fs-write-cc`;

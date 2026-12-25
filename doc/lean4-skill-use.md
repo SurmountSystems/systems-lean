@@ -2,6 +2,24 @@
 
 **Kind:** agent skill guidance. Policy index: `AGENTS.md` (**Project agent skills**). Agents read the skill through `.agents/skills/lean4/SKILL.md`. The body is the read-only submodule `skills/lean4-skills`. Do not patch that submodule.
 
+## Scheduler command (Operator 2026-11-06)
+
+This section is the scheduler command. It was missing here, and agents invented phrase-scan C because the plan told them to look in this file and the file had no command.
+
+Host elaboration of one Systems Lean module, on surmount-1 only, nice 19, one thread. Do not run this on horizon. Do not start it while `pgrep` shows `nix-build`, `nixos-rebuild`, or `lake`.
+
+```
+cd /home/nixbuilder/iso/src/systems
+export LEAN_NUM_THREADS=1
+/run/current-system/sw/bin/nice -n 19 /nix/store/4bfysnfphwfi7yy4rx1plkr51c2q0s92-lean4-4.35.0/bin/lake build SystemsLean.CheckQuantitativeGrade
+```
+
+`lake env lean SystemsLean/CheckQuantitativeGrade.lean` exited 0 on 2026-11-06 and wrote no olean. That exit is not acceptance. Acceptance is `lake build` of the module, an olean on disk, and a later `#eval` of `SystemsLean.Mult.checkQuantitativeGrade` on the four `GradeCase` values. That build succeeded the same day. The four results were `accepted exactly-once`, `linear value used twice`, `linear value not used`, and `erased value demanded at runtime`. The Lake IR C for that module contained `lean_inc`. That C is the host compiler's output. It is not the freestanding emit. Do not copy it onto `src/systems/emit/slake_freestanding.c`.
+
+## Why the mission was missed
+
+The finish line is Slake typechecking Slake, freestanding, with no garbage collector, then Lean 4.35 with 32 running threads in that one process, then Mathlib v4.35.0. Agents kept extending a phrase scan because residual text said freestanding product self-host complete stays true, the goal plan's checklist marked a phrase-scan log as captured, and this file did not contain a command. A phrase match is not a judgment. `SystemsLean.Mult.checkQuantitativeGrade` is the quantitative judgment. Compaction does not retire this section.
+
 ## Yield (2026-10-12)
 
 Project `AGENTS.md` wins over the Lean 4 skill. No Lean and no Lake on this laptop. One remote job through the builder slot. Do not fill the three CompilerSpec sorries. Do not commit. Do not ask the operator when the plan already decides. An L3 does not spawn. Search before prove and 100-character lines apply when a proof is actually in scope. Do not add project Python. The paragraphs below stay as the older skill map.

@@ -2,6 +2,8 @@
 
 ## Read this first
 
+Operator 2026-11-06. Do not write `WATCHER.md`. The finish line is Slake typechecking Slake. This plan does not close it.
+
 Nothing here needs a host change from you. If you Approve without notes, these defaults apply:
 
 1. **Home is repo-root `TECH.md`.** One living map. ASCII only. Under 1000 lines. README and `doc/SESSION-HANDOFF.md` each get one pointer. Residual ledgers stay the Open/Done authority. `TECH.md` does not become a second residual novel.

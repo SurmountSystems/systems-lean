@@ -27,11 +27,12 @@ Language inventory: root `AGENTS.md` (**Three languages only**). Consumer notes:
 
 ## Living tip
 
-Freestanding product residual **free** and self-host **complete** are **true**
-on the release path. `just build` does **not** need Lake on that step. Host
-residual free is **claimed** for day-to-day tools; that is **not** "Lake is
-gone." Full host package elaborate remains **false**. Slake does **not**
-typecheck this package. Lake still typechecks imported modules and builds the
+Freestanding self-host **complete** is **false** for the finish line
+(Operator 2026-11-06). Slake does **not** typecheck this package. A phrase
+scan is not that typecheck. Product residual **free** is an old flag.
+`just build` is not that pass. Host residual free is **claimed** for
+day-to-day tools; that is **not** "Lake is gone." Full host package
+elaborate remains **false**. Lake still typechecks imported modules and builds the
 host tools. Named red command: `just slake-typecheck-src-systems`. Inventory:
 `doc/dev/research/self-host-gap-inventory-2026-09-17.md`. **PROVABLY** is **true**
 (CompCert matrix in `just check`). LLVM is

@@ -5,9 +5,9 @@ open Lake DSL
 SystemsLean host Lake package (SPDX: Unlicense -- see monorepo LICENSES.md).
 Offline: lake-manifest.json packages []. No mathlib / no remote deps.
 Host elaborator package only: classic Lean/Lake bootstrap for Systems Lean
-sources under this tree. Not product freestanding C (that wire is emit /
-out/freestanding-c, generated; product residual free and self-host complete
-are true on that wire -- separate from this package's elaborator role).
+sources under this tree. Not product freestanding C. The finish line is not
+met: Slake does not yet typecheck Slake. A phrase scan is not that typecheck.
+Host IR that contains lean_inc is not the freestanding emit.
 Config: lakefile.lean (lakefile.toml retired).
 SKELETON honesty marker (unit walk; host elaborator package).
 

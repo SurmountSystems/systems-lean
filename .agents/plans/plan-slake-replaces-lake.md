@@ -1,5 +1,7 @@
 # Plan: Living program -- Slake does everything Lake does
 
+Operator 2026-11-06, read before the sentences below. The finish line is Slake typechecking Slake, freestanding, no garbage collector, then Lean 4.35 with 32 running threads in one process, then Mathlib v4.35.0. Sentences that say product self-host complete is true are the 2026-08 host-recipe flag. That flag is still true in SelfApplyFs. It is not this finish line. Replacing Lake on a host recipe is not Slake typechecking Slake. A phrase scan is not a typecheck. Do not write WATCHER.md. The Operator deleted it. Living status is RESIDUAL-systems.md and doc/SESSION-HANDOFF.md.
+
 ASCII only. Plain American English. Complete sentences.
 
 ## Addendum 2026-10-17 findWord GREEN, rebuild 11 exclusive leftover
@@ -172,7 +174,7 @@ layer 1, and must not sell layer 1 alone as the whole project.
 |-------|---------------|------------------------------|
 | **1. Host develop ownership** | Slake owns every job classic Lake does today for Systems Lean under `src/systems/`: package load, imports, check/elaborate (including theorems), build day-to-day host tools | **Host residual free claimed under free bar choice (a)** (F1 dual-ok; remains false / free true; FullHost false). Full Lean 4 / mathlib elaborator parity still unclaimed. Product library PARTIAL-STRUCTURAL seed **modules=206** closed; Mult..Extract FOUNDATION-KIND-SURFACE deepen done (A56..A58); L-band leftover empty (A59); day-to-day tools inventory closed (A60); residual B2 evidence criteria documented (**A61**); use map + wipe recovery (**A64/A65**); **FullHostElaborateRemains false** (A66 B2 dual-ok); **F1 free dual-ok done** |
 | **2. Systems Lean + linear types** | Implementation language is Systems Lean (Lean 4 + linear/affine ownership + min multiplicities 0/1/omega). Memory safety on the product path comes from types, not garbage collection | **In force as product law.** Keep growing real Mult/Linear discipline; do not invent GC product wire |
-| **3. Safe freestanding C** | Slake emits runtimeless freestanding C under `emit/` / `out/freestanding-c` -- primary product wire, no managed Lean runtime on that wire | **Product free + product self-host complete true** on the normal product path (product Lake pins false). Green `just build` product wire without Lake on the hot path (prebuilt CapableRegenerate dual-eq WRITE+INSTALL) is **preserve** evidence. Host residual free claimed separately (F1); FullHostElaborateRemains stays false |
+| **3. Safe freestanding C** | Slake emits runtimeless freestanding C under `emit/` / `out/freestanding-c` -- primary product wire, no managed Lean runtime on that wire | **Not done** (Operator 2026-11-06). The 2026-08 flag said product free and product self-host complete were true. That flag is not Slake typechecking Slake. A phrase scan is not that emit. `just build` of a hand edit is not that emit. FullHostElaborateRemains stays false |
 | **4. CompCert validate** | That C is aimed at CompCert-oriented seal; when PROVABLY is earned, a real resolved `ccomp` compiles it and validates the model | **PROVABLY claimed true** with living product-matrix / seal program closed (2026-08-02). Keep validating; do not forge weaker dogfood as a new PROVABLY. Full program seal growth stays honest residual if any surface re-opens |
 
 ### One-sentence agents must obey
@@ -418,7 +420,7 @@ retire cold full elaborate from day-to-day. Not "stop at six units."
 | Claim | Living tip |
 |-------|------------|
 | Product residual free | true |
-| Freestanding product self-host complete | true |
+| Freestanding product self-host complete | false for the finish line (Operator 2026-11-06). The 2026-08 flag is still true in SelfApplyFs. |
 | Product StillUsesLake / DependsOnLake | false on product path |
 | Green `just build` product wire | GREEN without Lake on hot path (preserve; not host free) |
 | PROVABLY | claimed true (CompCert seal program closed 2026-08-02; matrix in `just check`) |

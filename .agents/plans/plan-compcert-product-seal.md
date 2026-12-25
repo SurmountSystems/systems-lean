@@ -1,5 +1,7 @@
 # Plan: Freestanding product C through CompCert (`ccomp`)
 
+Operator 2026-11-06, read before the sentences below. The finish line is Slake typechecking Slake, freestanding, no garbage collector, then Lean 4.35 with 32 running threads in one process, then Mathlib v4.35.0. A foundation row that says free + complete true is the 2026-08 host-recipe flag. It is not this finish line. CompCert PROVABLY is not that typecheck. A phrase scan is not a typecheck. Do not write WATCHER.md. The Operator deleted it.
+
 ASCII only. Plain English. No ephemeral step codes in product source or APIs.
 
 **Mission fit:** freestanding, garbage-collection-free Systems Lean. Product

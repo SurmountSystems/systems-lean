@@ -1,5 +1,7 @@
 # Mult foreign link success (2026-08-09)
 
+Operator 2026-11-06. A table below that says freestanding self-host complete is true records the 2026-08 host-recipe flag. It is not the finish line. Slake does not yet typecheck Slake. A phrase scan is not a typecheck.
+
 Kind: evidence / dual agreement recipe for Mult foreign layout link.
 Not full LLVM production backend. Not Linear/Types/Program/Graph foreign link.
 Not free / complete / PROVABLY / FullHostElaborateRemains flip.

@@ -35,7 +35,9 @@ Systems Lean (this repo)
 +-- Product wire (freestanding C)
 |     just build writes emit and installs out/freestanding-c/
 |     Lean-owned SSOT: src/systems/emit/host-owned-emit.md
-|     Product residual free and self-host complete are already true.
+|     Product residual free is an old flag. Self-host complete is false
+|     for the finish line (Operator 2026-11-06). Slake does not yet
+|     typecheck Slake. A phrase scan is not that typecheck.
 |     Product path does not need Lake on the normal just build step.
 |
 +-- LLVM IR (Rust-compatible surface)
@@ -51,11 +53,9 @@ Horizon (this laptop)
   Mill compile and occupancy Lake do not start here.
 ```
 
-Mill Lean may use up to 16 threads when RSS is mill-class (about 1 GiB,
-hundreds of GiB free). OccupancyProbe stays one thread because that prove
-measured about 167 GiB. Two OccupancyProbe-class Leans still exceed
-MemoryMax 192 GiB. Do not assume mill fills the builder without `free`,
-Lean RSS, and `pgrep lean` / `pgrep lake` on nixbuilder.
+Do not assume mill fills the builder without `free`,
+Lean RSS, and `pgrep lean` / `pgrep lake` on nixbuilder. MemoryMax stays
+192 GiB.
 
 ## Tracking tables
 
@@ -112,7 +112,7 @@ confuse it with the MultFsWrite mill-68 row.
 
 | Now | Goal | Blocked by | Next | Authority |
 |-----|------|------------|------|-----------|
-| Product residual free is true. Freestanding product self-host complete is true. `just build` writes Lean-owned emit and installs `out/freestanding-c/`. No product garbage collection. No Lean managed runtime on that wire. PROVABLY is CompCert product matrix, not speed. | Keep generated product wire honest. Do not hand-author product C. Two-target emit program remains OPEN as a program banner. | Two-target emit is the living Open product residual, not mill leftovers, and not a next checkable implement Name until the operator Opens one. | Do not grow hand-written C. Do not invent a next two-target Name. Ownership changes land in the emit SSOT first. | `src/systems/emit/host-owned-emit.md`; `just build`; `out/freestanding-c/README.md` |
+| Product residual free is an old flag. Freestanding product self-host complete is false for the finish line (Operator 2026-11-06). Slake does not yet typecheck Slake. A phrase scan is not that typecheck. `just build` is not that pass. No product garbage collector belongs on the freestanding wire. Host C that contains `lean_inc` is not that wire. | Emit freestanding C from `SystemsLean.Mult.checkQuantitativeGrade` by a quoted Lean 4.35 command, with explicit allocate and free. Do not hand-author product C. Do not splice phrases. | Two-target emit is the living Open product residual, not mill leftovers, and not a next checkable implement Name until the operator Opens one. | Do not grow hand-written C. Do not invent a next two-target Name. Ownership changes land in the emit SSOT first. | `src/systems/emit/host-owned-emit.md`; `just build`; `out/freestanding-c/README.md` |
 
 ### Token ledger
 

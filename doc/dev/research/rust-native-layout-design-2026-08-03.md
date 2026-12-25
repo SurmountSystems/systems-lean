@@ -1,5 +1,7 @@
 # Rust-native layout design (2026-08-03)
 
+Operator 2026-11-06. A living-tip sentence below that says freestanding product self-host complete is true records the 2026-08 host-recipe flag. It is not the finish line. Slake does not yet typecheck Slake. A phrase scan is not a typecheck.
+
 Kind: analysis only. Not residual invent beyond the named residual program.
 Not Rust-native link success. Not full control-flow graph (CFG) / static single
 assignment (SSA). Not host elaborator residual free. Not proof complete.

@@ -2,6 +2,8 @@
 
 ## Read this first
 
+Operator 2026-11-06. Do not write `WATCHER.md`. The finish line is Slake typechecking Slake, freestanding, no garbage collector. A phrase scan is not that typecheck. Self-host complete in the skip list below is an old mill leftover, not a pass.
+
 Nothing here needs a host change unless you want persist to stop rewriting `TECH.md`. If you Approve without notes, these defaults apply:
 
 1. **Do not mill the last five inventory rows.** They are honest leftovers, not the next mill. Host-module-check extras are too long for the mill helper. Dual-equality write API, self-host complete, product-path write, and Mult filesystem write stay skipped or unmillable without changing the helper.

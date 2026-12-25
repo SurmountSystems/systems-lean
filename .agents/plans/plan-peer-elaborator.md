@@ -1,5 +1,7 @@
 # Plan: Freestanding Slake elaborates its own host (peer to Lake)
 
+Operator 2026-11-06, read before the sentences below. The finish line is Slake typechecking Slake, freestanding, no garbage collector, then Lean 4.35 with 32 running threads in one process, then Mathlib v4.35.0. The table "What is true today" that says self-host complete is true is the 2026-08 host-recipe flag. It is not this finish line. A phrase scan is not a typecheck. Do not write WATCHER.md.
+
 ASCII only. Plain English. No ephemeral step codes in product source or APIs.
 
 Session plan (same body): keep lockstep with session `plan.md` when revising.
@@ -59,7 +61,7 @@ Peer elaborator history closed at step 10 with partial host residual honesty.
 | Fact | Status |
 |------|--------|
 | Product residual free | true |
-| Freestanding product self-host complete | true |
+| Freestanding product self-host complete | false for the finish line (Operator 2026-11-06). The 2026-08 flag is still true in SelfApplyFs. |
 | Product path without Lake on hot path | true |
 | Host elaborator residual | remains |
 | Freestanding Slake elaborates full host `.lean` like Lake | **false** |

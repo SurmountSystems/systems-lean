@@ -16,8 +16,12 @@ surface under `out/freestanding-c/` (product Out). `emit/` is host workspace
 (SSOT + templates + generator dogfood write target), not a peer product home.
 Three languages only (Idris 2 / Lean 4 / pure Nix); freestanding C is **generated
 product Out only** -- never handwritten residual. Claim A product residual free
-**true** (host elaborator residual remains). Claim B freestanding product
-self-host complete **true**. Not PROVABLY. Not llvm unlock. No product GC.
+is an old flag (host elaborator residual remains). Claim B freestanding product
+self-host complete is **false** for the finish line (Operator 2026-11-06).
+Slake does not yet typecheck Slake. A phrase scan is not that typecheck.
+The quantitative judgment is `SystemsLean.Mult.checkQuantitativeGrade`.
+Host C that contains `lean_inc` is not this emit. Not PROVABLY. Not llvm unlock.
+No product GC.
 
 ## Lean-owned (host SSOT + FreestandingEmit embed)
 

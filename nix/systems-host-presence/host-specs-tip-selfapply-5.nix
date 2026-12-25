@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Unlicense
 # Host presence token specs slice. Joined via specs.nix. Sub-1-KLOC.
 # No bash, no Python.
+# Operator 2026-11-06. Comments that say complete true after claim B are the 2026-08 host-recipe gate. They are not the finish line. Do not rewrite the gate strings in a prose pass. Slake does not yet typecheck Slake.
 {
   hostSpecsTipSelfApply5 = [
     {

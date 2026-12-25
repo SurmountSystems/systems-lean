@@ -1,22 +1,16 @@
 # Plan: Close the six open claims (honest product path)
 
-ASCII only. **Historical product-program snapshot** for claims A-F. Living tip
-and living Open are **not** governed by present-tense sentences below that still
-say complete false or Open Name freestanding product self-host.
+Operator 2026-11-06, read before the sentences below. The finish line is Slake typechecking Slake, freestanding, no garbage collector, then Lean 4.35 with 32 running threads in one process, then Mathlib v4.35.0. Sentences that say freestanding product self-host complete is true, or that claim B is closed, are the 2026-08 host-recipe flag. That flag is still true in SelfApplyFs. It is not this finish line. A phrase scan is not a typecheck. Do not write WATCHER.md. The Operator deleted it. Living status is RESIDUAL-systems.md and doc/SESSION-HANDOFF.md.
 
-**Living authority (2026-07-31):** freestanding product self-host **complete true**;
-product residual free **false**; Lake host still used; living Open = **Residual
-free bar inventory**. Detail: section 0 below, `WATCHER.md`,
-`RESIDUAL-systems.md`, `.agents/plans/plan-residual-free-freestanding.md` (living
-product program Steps 0-3), claim-bool SSoT in `SelfApplyFs.lean` /
-`SelfHostComplete.lean`. When this intro fights section 0 or residual, **living
-tip wins**.
+ASCII only. **Historical product-program snapshot** for claims A-F. Present-tense sentences below that say complete is true are the 2026-08 flag. They do not govern the finish line.
+
+**Living authority (Operator 2026-11-06):** the 2026-07-31 text said freestanding product self-host complete was true. That is the old host-recipe flag in `SelfApplyFs`. It is not the finish line. Slake does not yet typecheck Slake. Do not read `WATCHER.md`. Detail: `RESIDUAL-systems.md` and `doc/SESSION-HANDOFF.md`. When this intro fights an older section, the 2026-11-06 banner wins.
 
 Durable history of Systems Lean / Slake after the host theorem mill and
 **closed** host-owned emit Mult..Out (wire stage Body / `EMIT_BODY_V0`) plus
 **closed** Track 2 unit e2e Mult..Out. Snapshot originally refreshed
 **2026-07-30** (B40 OWNERSHIP-CLAIMED; later Full + claim B complete closed).
-Living authority when this file lags: `WATCHER.md`, `RESIDUAL-systems.md`,
+Living authority when this file lags: `RESIDUAL-systems.md` and `doc/SESSION-HANDOFF.md`. Do not read `WATCHER.md`. Historical pointer was `RESIDUAL-systems.md`,
 `SelfApplyFs.lean` claim-bool SSoT, `self-host.md`,
 `plan-residual-free-freestanding.md`.
 

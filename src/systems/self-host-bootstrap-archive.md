@@ -4,8 +4,7 @@
 **Living tip / acceptance SSoT:** `self-host.md` (thin living index).
 **Kind:** product acceptance archive (not residual ledger; not analysis-only research).
 
-Greppable honesty tokens for gates stay on `self-host.md`. This file holds
-closed narrative only.
+Operator 2026-11-06. Closed S0-S4 narrative is not the finish line. Slake does not yet typecheck Slake. A phrase scan is not a typecheck. Greppable honesty tokens for gates stay on `self-host.md`. This file holds closed narrative only.
 
 ---
 

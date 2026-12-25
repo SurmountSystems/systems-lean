@@ -1,5 +1,7 @@
 # Peer elaborator design (Mult-first host fragment)
 
+Operator 2026-11-06. A table below that says freestanding product self-host complete is true records the 2026-08 host-recipe flag. It is not the finish line. Slake does not yet typecheck Slake. A phrase scan is not a typecheck.
+
 Kind: analysis only. Not residual implement of IR. Not product claim. Not pin flip.
 ASCII only. Date: 2026-08-01.
 Repo: /home/hunter/Projects/ai/iso

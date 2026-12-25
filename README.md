@@ -27,9 +27,9 @@ planning map: [.agents/plans/plan-full-readiness-2026-08-09.md](.agents/plans/pl
 
 ## Living tip
 
-Already on the product path:
+The finish line is still open (Operator 2026-11-06). Slake does not yet typecheck Slake.
 
-- **Freestanding product C** under `out/freestanding-c/`: memory safety from linear types, **no garbage collection**, no Lean managed runtime. Product residual **free** and freestanding self-host **complete** are **true**. `just build` does **not** need Lake on that step.
+- **Freestanding product C** under `out/freestanding-c/` is the intended surface: memory safety from linear types, **no garbage collection**, no Lean managed runtime. An old host-recipe flag still says product residual free and freestanding self-host complete are true. That flag is not this finish line. A phrase scan is not a typecheck. `just build` is not that pass.
 - **PROVABLY true.** CompCert product matrix is in `just check` (research / non-commercial `ccomp` by default; commercial CompCert needs AbsInt, see [LICENSES.md](LICENSES.md)). PROVABLY is **wire correctness**, not speed.
 - **Host day-to-day tools without Lake on the step.** That is **not** "Lake is gone." Cold Lake still elaborates for bootstrap and claim proof.
 - **LLVM unlocked and partial**, not a full backend.

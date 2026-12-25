@@ -4,8 +4,7 @@
 **Living tip / acceptance SSoT:** `self-host.md` (thin living index).
 **Kind:** product acceptance archive (not residual ledger).
 
-Living pins on DualResidual / SpecProof / LlvmHold / SelfApplyFs win over
-land-time theorem dump rows that still say free/complete/llvm false.
+Operator 2026-11-06. `SelfApplyFs.freestandingProductSelfHostComplete` true is the 2026-08 host-recipe flag. It does not win over the finish line. Slake does not yet typecheck Slake. Read the banner in `self-host.md`. A phrase scan is not a typecheck. Land-time rows that say complete false are the earlier partial essays, not a second finish line.
 
 Greppable honesty tokens for gates stay on `self-host.md`.
 

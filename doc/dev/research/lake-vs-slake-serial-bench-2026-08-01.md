@@ -11,7 +11,7 @@ narrative only.
 ## Ready?
 
 **S0-S3 done; S4 deferred.** Honest Lake-hosted product wire dogfood is green.
-Freestanding product residual free and claim B writer-path complete are **true**.
+Operator 2026-11-06. The next sentence is the 2026-08 host-recipe flag, not the finish line. Slake does not yet typecheck Slake. Freestanding product residual free and claim B writer-path complete were marked **true** on this date.
 Bootstrap **S0** foundation, **S1** FirstSurface, **S2** MultSubsetEmit, and
 **S3** MultSubsetRebuild product gates re-verified green. **Cold rebuild** after
 `lake clean` measured 2026-08-01 (see Cold wall-clock): Lake elaborator ~603 s

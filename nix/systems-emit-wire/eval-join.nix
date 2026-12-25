@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Unlicense
 # Final violations fold + summary for systems-emit-wire.
+# Operator 2026-11-06. Strings below that say freestandingProductSelfHostComplete true after claim B complete are the 2026-08 host-recipe gate text. They are not the finish line. Do not edit those strings to chase the finish line. Slake does not yet typecheck Slake. A phrase scan is not a typecheck.
 env:
 with env;
 rec {

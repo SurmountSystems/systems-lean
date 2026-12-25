@@ -1,5 +1,7 @@
 # Plan: FullHost / Slake-vs-Lake elaborator gap close (effort-2 wave)
 
+Operator 2026-11-06, read before the sentences below. The finish line is Slake typechecking Slake, freestanding, no garbage collector, then Lean 4.35 with 32 running threads in one process, then Mathlib v4.35.0. A living-tip sentence that says free/complete/PROVABLY true does not close that finish line. The 2026-08 complete flag is not Slake typechecking Slake. A phrase scan is not a typecheck. Do not write WATCHER.md. The Operator deleted it. FullHost stays false.
+
 ASCII only. Plain American English. Complete sentences.
 Date: 2026-08-08.
 Kind: operator-promoted implement plan (not residual invent theater).

@@ -6,9 +6,11 @@ ErasedIndex, UnrestrictedShare, FailClosedGrade, FAIL-CLOSED-UNKNOWN-GRADE,
 LinearPairSwap, linearPairSwapHostUseOk, RuntimeExtract, runtimeExtractHostUseOk
 **Lean host:** `SystemsLean/JoinMap.lean` (core dialect); theorems/smoke in
 `SystemsLean/JoinMapTheorems.lean` (same namespace; long-file split).
-**Product residual free true. Freestanding product self-host complete true
-(claim board: `RESIDUAL-systems.md`). This map is not full formal dual-bridge
-proof. Dual trees read-only for this map.**
+**Product residual free is an old flag. Freestanding product self-host
+complete is false for the finish line (Operator 2026-11-06). Slake does not
+yet typecheck Slake. A phrase scan is not that typecheck. Claim board:
+`RESIDUAL-systems.md`. This map is not full formal dual-bridge proof. Dual
+trees read-only for this map.**
 
 ## Purpose
 
@@ -135,9 +137,10 @@ fixtures). Core bars stay in `JoinMap.lean`.
 
 ## Intentional non-claims
 
-- Product residual free and freestanding product self-host complete are **true**
-  on the claim board (`RESIDUAL-systems.md`). This join-map is not that proof
-  surface and does not re-open free/complete false.
+- Product residual free is an old flag. Freestanding product self-host
+  complete is **false** for the finish line (Operator 2026-11-06). Slake does
+  not yet typecheck Slake. The 2026-08 Lean flag may still read `true`. That
+  flag is not this map and not a phrase-scan license.
 - Not full formal dual-bridge theorems (Idris core isomorphic to Lean core).
   Dual formal map is **present-partial** (two named edges only).
 - **PROVABLY** is product CompCert wire correctness elsewhere, not a claim that

@@ -2,6 +2,8 @@
 
 ## Read this first
 
+Operator 2026-11-06. Do not write `WATCHER.md`. The finish line is Slake typechecking Slake. This plan does not close it.
+
 1. **surmount-1** (guest hostname; SSH `nixbuilder@surmount-1`, tree `/home/nixbuilder/iso`) is idle because mill `_compile-inventory-exe` compiles extra_mods **one after another**, then body, then Main. `LEAN_NUM_THREADS=16` only parallelizes **inside one** `lean` on that host. It does not compile independent extras at the same time. Raising threads further will not fill surmount-1's 60 cores.
 2. OccupancyProbe cache-hit cannot occupy **surmount-1**. Inventing occupancy extras to keep Lake busy on that host is forbidden. Occupancy stays 49 names.
 3. Recommended next product Name after mill: **Trait-object vtable IR** (Rust-compatible IR bar). That is the original LLVM-IR-is-Rust-compatible ask, not i32 tags only.

@@ -77,7 +77,7 @@ Idris 2 and Lean 4 both inhabit dependent type theory, but they do not share one
 3. **Minimum multiplicities only.** Quantitative Type Theory grades **0 / 1 / omega** -- only what freestanding Slake needs; no multiplicity zoo.
 4. **Linear/affine memory safety.** Safety on the product wire comes from ownership discipline and checks, **not** garbage collection.
 5. **Runtimeless freestanding C first.** Primary release surface `out/freestanding-c`. Dual residual honesty (product vs host elaborator): product residual free may be claimed while host Lake residual remains.
-6. **Host finish line: Slake does everything Lake does.** For Systems Lean host develop under `src/systems/`, Slake must own every job classic Lake does today: load the package, follow imports, elaborate and check modules (including theorems), and build the host tools we currently build with Lake. Freestanding product free, freestanding product self-host complete, and product path without Lake on the normal step are already **true**. **Living status:** host elaborator residual free **claimed** under free bar choice **(a)** (F1 dual-ok 2026-08-07; DualResidual remains **false** / free claimed **true**). **FullHostElaborateRemains false** (A66; cold full Lake is bootstrap / emergency / claim-proof only for day-to-day). A60 day-to-day tools empty + claim/diagnostic Lake-only explicit. Full Lean 4 / mathlib elaborator parity and "Slake owns every Lake judgment forever" stay **unclaimed** (layers 2-4 preserve; do not forge). Program: `.agents/plans/plan-slake-replaces-lake.md`.
+6. **Host finish line: Slake does everything Lake does.** For Systems Lean host develop under `src/systems/`, Slake must own every job classic Lake does today: load the package, follow imports, elaborate and check modules (including theorems), and build the host tools we currently build with Lake. An old host-recipe flag marked freestanding product free and freestanding product self-host complete true. That flag is not the finish line (Operator 2026-11-06). Slake does not yet typecheck Slake. A phrase scan is not that typecheck. A product path without Lake on one step is not that typecheck. **Living status:** host elaborator residual free **claimed** under free bar choice **(a)** (F1 dual-ok 2026-08-07; DualResidual remains **false** / free claimed **true**). **FullHostElaborateRemains false** (A66; cold full Lake is bootstrap / emergency / claim-proof only for day-to-day). A60 day-to-day tools empty + claim/diagnostic Lake-only explicit. Full Lean 4 / mathlib elaborator parity and "Slake owns every Lake judgment forever" stay **unclaimed** (layers 2-4 preserve; do not forge). Program: `.agents/plans/plan-slake-replaces-lake.md`.
 7. **Full goal chain (keep linked).** Host Lake-job ownership is layer 1. The project story also keeps (2) Systems Lean with linear/affine types (no product GC), (3) runtimeless freestanding C on the product wire, and (4) CompCert `ccomp` validation honesty. Agents must not treat "replace Lake" as an isolated tooling slogan that drops layers 2-4.
 8. **Six-unit Mult / Linear / Types / Program / Graph / Compose path is foundation only.** Host checkers and package writers for those six units (plus recipes that avoid Lake on those steps) are a measured regression harness and early elaborator foundation. They are **not** the finish line for "Slake does everything Lake does" and **not** enough alone to claim host develop no longer needs Lake day to day.
 9. **CompCert path.** C sealable with CompCert when PROVABLY is earned with a real resolved `ccomp`. Living tip: PROVABLY claimed true with product matrix evidence; keep validating; do not forge weaker dogfood as a new PROVABLY.
@@ -96,14 +96,14 @@ Idris 2 and Lean 4 both inhabit dependent type theory, but they do not share one
 3. Complete read-only references: `ref/Idris2`, `ref/lean4`.
 4. Isolation: all product work happens here unless a human explicitly escalates out of isolation.
 
-## Living product goal (after free + complete foundation)
+## Living product goal (finish line still open)
 
-**Freestanding product path foundation is closed.** Living tip for humans
+**Freestanding product path foundation is not the finish line (Operator 2026-11-06).** Slake does not yet typecheck Slake. Living tip for humans
 (detail and claim board: `RESIDUAL-systems.md`; stranger map: root `README.md`):
 
 | What | Status (plain English) |
 |------|------------------------|
-| Freestanding product path; product residual free; freestanding self-host complete | **true** (normal product path does not need Lake on the step) |
+| Freestanding product path; product residual free; freestanding self-host complete | **false for the finish line** (Operator 2026-11-06). `SelfApplyFs.freestandingProductSelfHostComplete` is still `true` in source. That 2026-08 flag is not Slake typechecking Slake. A phrase scan is not that typecheck. |
 | **PROVABLY** (CompCert product matrix in `just check`) | **true** (wire correctness, not speed) |
 | Host elaborator residual free (free bar **(a)**) | **claimed**: day-to-day host tools without Lake on the step; full host package elaborate remains **false**; free is **not** Lake gone |
 | LLVM unlocked; Mult through Graph SSA lower | unlocked / **partial** (not full production backend) |

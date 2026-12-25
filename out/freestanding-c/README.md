@@ -10,7 +10,7 @@ Tracked `*.c` / `*.h` here are **generator outputs** copied from `src/systems/em
 
 ## Policy
 
-No Lean managed runtime. **No product GC.** Refresh with `just build`. Product residual **free** and freestanding self-host **complete** are **true**. That is **not** "Lake is gone." **PROVABLY** is the CompCert product matrix in `just check`, not a speed claim. LLVM work is under `out/llvm-ir/`, not this tree. Living tip: `doc/SESSION-HANDOFF.md`. Claim board: `RESIDUAL-systems.md`.
+No Lean managed runtime. **No product GC.** Refresh with `just build` only after Lean 4.35 writes the C. Product residual free is an old flag. Freestanding self-host complete is **false** for the finish line (Operator 2026-11-06). Slake does not yet typecheck Slake. A phrase scan is not that typecheck. Host C that contains `lean_inc` is not this surface. **PROVABLY** is the CompCert product matrix in `just check`, not a speed claim and not this finish line. LLVM work is under `out/llvm-ir/`, not this tree. Living tip: `doc/SESSION-HANDOFF.md`. Claim board: `RESIDUAL-systems.md`.
 
 ## PROVABLY / CompCert (how to verify)
 

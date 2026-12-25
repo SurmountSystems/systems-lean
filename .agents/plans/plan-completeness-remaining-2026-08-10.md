@@ -1,5 +1,7 @@
 # Plan: Completeness under honest pins (remaining)
 
+Operator 2026-11-06, read before the sentences below. The finish line is Slake typechecking Slake, freestanding, no garbage collector, then Lean 4.35 with 32 running threads in one process, then Mathlib v4.35.0. A done row that says join-map free/complete true is the 2026-08 host-recipe flag. It is not this finish line. A phrase scan is not a typecheck. Do not write WATCHER.md. The Operator deleted it. Living status is RESIDUAL-systems.md and doc/SESSION-HANDOFF.md.
+
 **Date:** 2026-08-11 (status reseed; residual authority wins)
 **Kind:** durable copy of session plan -- finish agent-doable completeness without
 re-opening Package 3 or closed treadmills
