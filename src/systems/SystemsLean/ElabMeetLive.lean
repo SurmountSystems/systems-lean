@@ -8,7 +8,7 @@
   Spec (readable):
   - findLiveRelPath is the one live-file lookup. It tries the
     process cwd, then src/systems, then
-    /home/nixbuilder/iso/src/systems when both relatives miss.
+    /mnt/hdd/projects/iso/src/systems when both relatives miss.
   - findLiveMultPath resolves SystemsLean/Mult.lean through
     findLiveRelPath. Does not write Mult into temp.
   - tryCompileLiveModule compiles only that live path by spawning
@@ -54,6 +54,7 @@
   Module must stay ASCII.
   Not freestanding residual free. Not PROVABLY. Not llvm unlock.
   Not FullHostElaborateRemains true. Not Lake gone.
+  Reuses tryCompileOnDiskModuleIO (no second elaborator).
 -/
 
 import Lean
@@ -66,7 +67,7 @@ namespace SystemsLean.ElabMeet
 open Lean Elab Command
 
 /-- Resolve `rel` from the process cwd, then from a repo-root cwd,
-    then from /home/nixbuilder/iso/src/systems. The absolute root is
+    then from /mnt/hdd/projects/iso/src/systems. The absolute root is
     used only when both relatives are missing. `preferUnderSystems`
     checks src/systems first, which keeps the lakefile off an umbrella
     lakefile at the repo root. none if all three are missing.
@@ -76,7 +77,7 @@ def findLiveRelPath (rel : String) (preferUnderSystems : Bool) :
   let fromCwd : System.FilePath := rel
   let fromRepo : System.FilePath := "src/systems/" ++ rel
   let fromBuilder : System.FilePath :=
-    "/home/nixbuilder/iso/src/systems/" ++ rel
+    "/mnt/hdd/projects/iso/src/systems/" ++ rel
   let first := if preferUnderSystems then fromRepo else fromCwd
   let second := if preferUnderSystems then fromCwd else fromRepo
   if (<- first.pathExists) then
@@ -104,7 +105,7 @@ def findLiveMultTheoremsPath : IO (Option System.FilePath) :=
     Do not set HOME. Do not call upstream lean.
     Greppable: slakeBootstrapElf, slakeCheckExitZero. -/
 def slakeBootstrapElf : String :=
-  "/nix/store/1z7byiviiga5zffpdfaxa87qikfs0r8l-slake-bootstrap"
+  "/nix/store/f699z9sfp44q81v8bw3xgyplnq58d751-slake-bootstrap"
 
 def slakeCheckArgs (modName : String) (walkRoot : Option System.FilePath) :
     Array String :=
@@ -121,18 +122,18 @@ def slakeCheckExitZero (modName : String) (walkRoot : Option System.FilePath) :
   let out <- IO.Process.output {
     cmd := slakeBootstrapElf
     args := slakeCheckArgs modName walkRoot
-    cwd := some "/home/nixbuilder/iso"
+    cwd := some "/mnt/hdd/projects/iso"
     env := #[
       ("LEAN_NUM_THREADS", some "1"),
       ("LEAN_SYSROOT", some
-        "/nix/store/4bfysnfphwfi7yy4rx1plkr51c2q0s92-lean4-4.35.0"),
+        "/nix/store/mnbhn2vlxvhjm1lzkxilq19by1zgi9nr-lean4-4.37.1"),
       ("SLAKE_OLEAN_DIR", some
-        "/home/nixbuilder/iso/build/package-typecheck"),
-      ("SLAKE_SYSTEMS_ROOT", some "/home/nixbuilder/iso/src/systems"),
+        "/mnt/hdd/projects/iso/build/package-typecheck"),
+      ("SLAKE_SYSTEMS_ROOT", some "/mnt/hdd/projects/iso/src/systems"),
       ("LD_LIBRARY_PATH", some
-        "/nix/store/4bfysnfphwfi7yy4rx1plkr51c2q0s92-lean4-4.35.0/lib/lean"),
+        "/nix/store/mnbhn2vlxvhjm1lzkxilq19by1zgi9nr-lean4-4.37.1/lib/lean"),
       ("LD_PRELOAD", some
-        "/nix/store/4bfysnfphwfi7yy4rx1plkr51c2q0s92-lean4-4.35.0/lib/lean/libleanshared.so")
+        "/nix/store/mnbhn2vlxvhjm1lzkxilq19by1zgi9nr-lean4-4.37.1/lib/lean/libleanshared.so")
     ]
   }
   pure (out.exitCode == 0)

@@ -1,9 +1,12 @@
 /-
 SPDX-License-Identifier: Unlicense
 
+UNIT_SURFACE host surface. Module: SystemsLean.LogLevel
+not freestanding C. EDGE-PROP.
+Logging.
+
 Driver diagnostic levels for the Lean check driver.
 This is not a freestanding C log runtime. No GC_malloc. No new C allocator.
-Module: SystemsLean.LogLevel
 FullHost stays false. slakeOwnsPackageTypecheck stays false.
 occupancy 49. Mills 55 through 69 stay built.
 -/
@@ -24,7 +27,7 @@ inductive Severity where
 namespace Severity
 
 /-- Numeric order. Error < Warn < Info < Debug < Trace. -/
-def toNat : Severity → Nat
+def toNat : Severity -> Nat
   | .error => 1
   | .warn => 2
   | .info => 3
@@ -32,7 +35,7 @@ def toNat : Severity → Nat
   | .trace => 5
 
 /-- Text of the level in the IO record. -/
-def label : Severity → String
+def label : Severity -> String
   | .error => "error"
   | .warn => "warn"
   | .info => "info"
@@ -45,20 +48,20 @@ instance : LT Severity where
   lt a b := a.toNat < b.toNat
 
 instance : LE Severity where
-  le a b := a.toNat ≤ b.toNat
+  le a b := a.toNat <= b.toNat
 
-instance : DecidableRel (α := Severity) (· < ·) := fun a b =>
+instance : DecidableRel (alpha := Severity) (* < *) := fun a b =>
   inferInstanceAs (Decidable (a.toNat < b.toNat))
 
-instance : DecidableRel (α := Severity) (· ≤ ·) := fun a b =>
-  inferInstanceAs (Decidable (a.toNat ≤ b.toNat))
+instance : DecidableRel (alpha := Severity) (* <= *) := fun a b =>
+  inferInstanceAs (Decidable (a.toNat <= b.toNat))
 
 /-- Default max. error, warn, and info are kept. debug and trace are not. -/
 def defaultMax : Severity := .info
 
 /-- A record is kept when its level is less than or equal to the max. -/
 def kept (level maxLevel : Severity) : Bool :=
-  decide (level.toNat ≤ maxLevel.toNat)
+  decide (level.toNat <= maxLevel.toNat)
 
 theorem severity_toNat :
     (Severity.error.toNat, Severity.warn.toNat, Severity.info.toNat,
@@ -98,18 +101,18 @@ private def severityTerm (level : Severity) :
 private def expandLog (level : Severity) (ref : Lean.Syntax)
     (msg : Lean.TSyntax `term) : Lean.Elab.Term.TermElabM Lean.Expr := do
   if kept level defaultMax then
-    let fileName ← Lean.getFileName
-    let fileMap ← Lean.getFileMap
+    let fileName <- Lean.getFileName
+    let fileMap <- Lean.getFileMap
     let line :=
       match ref.getPos? with
       | some pos => (fileMap.toPosition pos).line
       | none => 0
-    let levelStx ← severityTerm level
-    let fileStx : Lean.TSyntax `term := ⟨Lean.Syntax.mkStrLit fileName⟩
-    let lineStx : Lean.TSyntax `term := ⟨Lean.Syntax.mkNumLit (toString line)⟩
-    let targetStx : Lean.TSyntax `term := ⟨Lean.Syntax.mkStrLit fileName⟩
-    let expected ← Lean.Elab.Term.elabType (← `(IO Unit))
-    let stx ←
+    let levelStx <- severityTerm level
+    let fileStx : Lean.TSyntax `term := { raw := Lean.Syntax.mkStrLit fileName }
+    let lineStx : Lean.TSyntax `term := { raw := Lean.Syntax.mkNumLit (toString line) }
+    let targetStx : Lean.TSyntax `term := { raw := Lean.Syntax.mkStrLit fileName }
+    let expected <- Lean.Elab.Term.elabType (<- `(IO Unit))
+    let stx <-
       `(SystemsLean.LogLevel.emit
         ({ level := $levelStx,
            file := $fileStx,
@@ -119,9 +122,9 @@ private def expandLog (level : Severity) (ref : Lean.Syntax)
     Lean.Elab.Term.elabTerm stx (some expected)
   else
     -- Compile-time omission. `msg` is not spliced and is not typechecked.
-    let expected ← Lean.Elab.Term.elabType (← `(IO Unit))
+    let expected <- Lean.Elab.Term.elabType (<- `(IO Unit))
     -- No `()` inside the quotation. That `)` closes `` `(...) `` and leaves `:`.
-    Lean.Elab.Term.elabTerm (← `(pure Unit.unit)) (some expected)
+    Lean.Elab.Term.elabTerm (<- `(pure Unit.unit)) (some expected)
 
 /-- Kept. File and line come from this syntax node. Target defaults to that path. -/
 elab tk:"error!" msg:term : term => do
@@ -145,7 +148,7 @@ elab tk:"trace!" msg:term : term => do
 
 /-- `log! error "fact"`. The level name uses the same keep rule as the five macros. -/
 elab tk:"log!" lvl:ident msg:term : term => do
-  let level ←
+  let level <-
     match lvl.getId with
     | `error => pure Severity.error
     | `warn => pure Severity.warn

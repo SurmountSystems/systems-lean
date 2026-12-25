@@ -9,9 +9,9 @@
 # M4 Name C (official without-Lake hot path): prefer Name B Lean-native freestanding
 # writer (product-wire-freestanding-write; P1 no host-cc C print from Lean) only when
 # that writer's compiled linearHeaderFragment is not behind living source
-# (slake_linear_cell_alloc). Else Name A lake-free regenerate
-# (freestanding-capable-regenerate-without-lake). A stale 2026-08-12
-# CapableRegenerate ELF must not win dual-eq.
+# (slake_linear_cell_alloc and ELF mtime not older than dual-eq SSOT/Lean). Else
+# Name A lake-free regenerate (freestanding-capable-regenerate-without-lake). A
+# stale CapableRegenerate ELF must not win dual-eq.
 # B38 dual-eq WRITE authority remains (Capable* / freestandingCapableWriteFreestandingHc
 # substrate; freestanding-capable-regenerate Lake path stays diagnostic).
 # NOT FreestandingEmit / slake-emit-freestanding-c as official writer.
@@ -24,96 +24,69 @@
 # Release dir stays out/freestanding-c/. Not residual free; not PROVABLY.
 # Greppable: product-wire-freestanding-write, freestanding-capable-regenerate-without-lake,
 # freestanding-capable-regenerate, PRODUCT-WIRE-WITHOUT-LAKE, M4 Name C.
-build:
+# Official product wire is just build in the root justfile:
+# nix run .#product-wire-write -- <repo-root> (Lean writer, not .lake/build/bin).
+# Historical install tokens stay greppable: cp -f, out/freestanding-c, slake_freestanding,
+# SLAKE_EMIT_FREESTANDING_C_V0, lake build slake-emit-freestanding-c,
+# lake exe slake-emit-freestanding-c.
+
+# Regression: Name B currentness must not treat a source-stale ELF as current.
+# Temp ELF only. Does not touch src/systems/.lake/build/bin. Does not run just build.
+# Uses the same prebuilt_writer_is_current as just build / product-wire-freestanding-write.
+prebuilt-writer-freshness:
     #!/usr/bin/env bash
     set -euo pipefail
-    root=$(pwd)
-    dest=out/freestanding-c
-    emit_dir="src/systems/emit"
-    systems_dir="src/systems"
-    prebuilt="$systems_dir/.lake/build/bin/slake-freestanding-capable-regenerate"
-    tool_prebuilt="$systems_dir/.lake/build/bin/slake-product-wire-fs-write-tool"
-    tool_mod="$systems_dir/SystemsLean/ProductWireWriteTool.lean"
-    mkdir -p "$dest"
-    echo "== just build (product freestanding wire; M4 Name C without-Lake hot path) -> $dest =="
-    echo "Release: runtimeless product C (no Lean managed runtime / product GC on the wire)."
-    echo "  not residual free; not PROVABLY"
-    echo "  SLAKE_COMPILE_PATH_V0: retired shell stamp; static: systems-emit-wire + systems-host"
-    echo "  SLAKE_COMPILE_PATH_V1 / HOST-COMPILE-PATH: SystemsLean/CompilePath.lean (not product C)"
-    echo "  emit: freestanding dual-eq WRITE without lake on hot path (B38 RETIRE-OFFICIAL substrate)"
-    echo "  prefer: product-wire-freestanding-write (Name B Lean-native P1); else freestanding-capable-regenerate-without-lake (Name A)"
-    echo "  authority: freestandingCapableOrderedRegenerate / freestandingCapableWriteFreestandingHc"
-    echo "  not FreestandingEmit (retired as official product writer; diagnostic Lake path remains)"
-    echo "  product StillUsesLake true until M6 (host elaborator residual remains)"
-    if [[ ! -f "$dest/README.md" ]]; then
-      echo "error: missing $dest/README.md" >&2
+    root='{{justfile_directory()}}'
+    snippet="$root/just/prebuilt-writer-fresh.sh"
+    if [[ ! -f "$snippet" ]]; then
+      echo "error: missing shared currentness snippet: $snippet" >&2
       exit 1
     fi
-    if [[ ! -f "$systems_dir/lakefile.lean" || ! -f "$systems_dir/SystemsLean/CapableRegenerate.lean" ]]; then
-      echo "error: freestanding-capable regenerate missing under $systems_dir" >&2
-      echo "  residual requires freestanding dual-eq WRITE official path (B38 RETIRE-OFFICIAL)." >&2
+    # shellcheck source=just/prebuilt-writer-fresh.sh
+    source "$snippet"
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    echo "== just prebuilt-writer-freshness (temp ELF; same prebuilt_writer_is_current) =="
+    echo "  snippet: $snippet"
+    echo "  tmp: $tmp"
+    old_with="$tmp/old-with-slake_linear_cell_alloc"
+    new_with="$tmp/new-with-slake_linear_cell_alloc"
+    new_without="$tmp/new-without-slake_linear_cell_alloc"
+    printf '%s\n' '#!/bin/true' 'slake_linear_cell_alloc' > "$old_with"
+    printf '%s\n' '#!/bin/true' 'slake_linear_cell_alloc' > "$new_with"
+    printf '%s\n' '#!/bin/true' 'no_linear_cell_token' > "$new_without"
+    chmod +x "$old_with" "$new_with" "$new_without"
+    touch -d '2020-01-01 00:00:00 UTC' "$old_with"
+    touch -d 'now' "$new_with" "$new_without"
+    missing_root="$tmp/missing-source-root"
+    mkdir -p "$missing_root"
+    if prebuilt_writer_is_current "$old_with" "$root"; then
+      echo "error: ELF older than living dual-eq sources with slake_linear_cell_alloc treated as current" >&2
+      echo "  elf: $old_with" >&2
+      echo "  grep-only currentness is not enough; source mtime must fail closed" >&2
       exit 1
     fi
-    if [[ ! -f "$systems_dir/SystemsLean/CapableWriteHc.lean" ]]; then
-      echo "error: Capable dual-eq WRITE module missing under $systems_dir" >&2
+    echo "  older-with-string: not current"
+    if ! prebuilt_writer_is_current "$new_with" "$root"; then
+      echo "error: newer-than-source ELF with slake_linear_cell_alloc was not current" >&2
+      echo "  elf: $new_with" >&2
       exit 1
     fi
-    # M4 Name C: prefer Name B only when a prebuilt writer's compiled
-    # linearHeaderFragment contains living slake_linear_cell_alloc. A stale
-    # CapableRegenerate ELF must not win. Lake bootstrap is only when no
-    # prebuilt exists at all. Otherwise Name A lake-free regenerate.
-    prebuilt_current=0
-    tool_current=0
-    if [[ -x "$prebuilt" ]] && grep -aF -q 'slake_linear_cell_alloc' "$prebuilt"; then
-      prebuilt_current=1
-    fi
-    if [[ -x "$tool_prebuilt" ]] && grep -aF -q 'slake_linear_cell_alloc' "$tool_prebuilt"; then
-      tool_current=1
-    fi
-    if [[ -f "$tool_mod" ]] && { [[ "$prebuilt_current" -eq 1 ]] || [[ "$tool_current" -eq 1 ]]; }; then
-      echo "  hot path: product-wire-freestanding-write (Name B Lean-native P1; writer fragment current)"
-      just product-wire-freestanding-write
-      echo "build: product-wire-freestanding-write (M4 Name B/C dual-eq WRITE+INSTALL) done"
-    elif [[ -f "$tool_mod" ]] && command -v lake >/dev/null 2>&1 && [[ ! -x "$prebuilt" ]] && [[ ! -x "$tool_prebuilt" ]]; then
-      echo "  hot path: product-wire-freestanding-write (Name B lake bootstrap; no prebuilt ELF)"
-      just product-wire-freestanding-write
-      echo "build: product-wire-freestanding-write (M4 Name B/C dual-eq WRITE+INSTALL) done"
-    elif [[ -f "$systems_dir/SystemsLean/CapableRegenerate.lean" ]]; then
-      echo "  skip: prebuilt writer ELF compiled linearHeaderFragment behind living source"
-      echo "  hot path: freestanding-capable-regenerate-without-lake (Name A lake-free; no lake)"
-      just freestanding-capable-regenerate-without-lake
-      echo "build: freestanding-capable-regenerate-without-lake (M4 Name A/C source-backed WRITE) done"
-    else
-      echo "error: official without-Lake product wire missing both measured writers" >&2
-      echo "  Name B: need ProductWireWriteTool + current prebuilt CapableRegenerate or lake" >&2
-      echo "    bootstrap once: (cd $systems_dir && lake build slake-product-wire-fs-write-tool && lake exe slake-product-wire-fs-write-tool -- $root)" >&2
-      echo "  Name A: need SystemsLean.CapableRegenerate" >&2
-      echo "    bootstrap once: (cd $systems_dir && lake build slake-freestanding-capable-regenerate)" >&2
-      echo "  then re-run: just build" >&2
+    echo "  newer-with-string: current"
+    if prebuilt_writer_is_current "$new_without" "$root"; then
+      echo "error: newer ELF without slake_linear_cell_alloc treated as current" >&2
+      echo "  elf: $new_without" >&2
       exit 1
     fi
-    # Dual evidence after without-Lake write (emit + Out stage tokens).
-    out_h="$emit_dir/slake_freestanding.h"
-    out_c="$emit_dir/slake_freestanding.c"
-    install_h="$dest/slake_freestanding.h"
-    install_c="$dest/slake_freestanding.c"
-    for path in "$out_h" "$out_c" "$install_h" "$install_c"; do
-      if [[ ! -f "$path" ]]; then
-        echo "error: missing freestanding product path after build: $path" >&2
-        exit 1
-      fi
-    done
-    for tok in SLAKE_EMIT_FREESTANDING_C_V0 HOST-EMIT-MULT HOST-EMIT-LINEAR HOST-EMIT-SSOT slake_linear_cell_alloc; do
-      for path in "$out_h" "$out_c" "$install_h" "$install_c"; do
-        if ! grep -qF "$tok" "$path"; then
-          echo "error: $path missing greppable token $tok after without-Lake build" >&2
-          exit 1
-        fi
-      done
-    done
-    echo "  not residual free; not PROVABLY; no product GC; not Lean managed runtime"
-    echo "  stage: freestanding dual-eq WRITE official without-Lake path + UNIT_DEEPEN_V1"
-    echo "  product path: just build -> emit + out/freestanding-c (no lake on hot path)"
+    echo "  newer-without-string: not current"
+    if prebuilt_writer_is_current "$new_with" "$missing_root"; then
+      echo "error: missing living dual-eq source treated as current (must fail closed)" >&2
+      echo "  root: $missing_root" >&2
+      echo "  elf: $new_with" >&2
+      exit 1
+    fi
+    echo "  missing-source: not current (fail closed)"
+    echo "prebuilt-writer-freshness: GREEN"
 
 # Partial B11 / SELF-HOST-PRODUCT-PATH-PERFORM-READ: decomposed dual SSOT READ only.
 # Lake host exe SystemsLean.ProductPathReadSsot (IO.FS.readFile Mult..Out SSOT).

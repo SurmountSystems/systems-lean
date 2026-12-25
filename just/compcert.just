@@ -209,9 +209,9 @@ product-compcert-matrix:
     echo "  design: doc/dev/research/compcert-product-seal-design-2026-08-02.md"
     host=$(hostname -s 2>/dev/null || hostname 2>/dev/null || echo unknown)
     host=${host%%.*}
-    if [[ "${SYSTEMS_COMPCERT_MATRIX_FORCE:-}" != "1" && "$host" != "surmount-1" ]]; then
-      echo "skip product-compcert-matrix (host $host is not surmount-1; nixpkgs.compcert resolve is a remote Nix build; set SYSTEMS_COMPCERT_MATRIX_FORCE=1 to run here)"
-      echo "product-compcert-matrix: GREEN (laptop skip; PROVABLY matrix still on surmount-1)"
+    if [[ "${SYSTEMS_COMPCERT_MATRIX_FORCE:-}" != "1" && "$host" != "surmount-2" ]]; then
+      echo "skip product-compcert-matrix (host $host is not surmount-2; nixpkgs.compcert resolve is a remote Nix build; set SYSTEMS_COMPCERT_MATRIX_FORCE=1 to run here)"
+      echo "product-compcert-matrix: GREEN (laptop skip; PROVABLY matrix still on surmount-2)"
       exit 0
     fi
     ccomp_bin="$(just --quiet ccomp-resolve)"

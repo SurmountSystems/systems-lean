@@ -14,6 +14,9 @@
   The Slake bootstrap typecheck, byte identity of emit, and the FastSafeC
   balance proof are marked done only when every line that states that
   obligation is discharged. Otherwise those three flags stay false.
+
+  UNIT_SURFACE host surface. Module: SystemsLean.SpecLineAccount
+  Not freestanding emit. EDGE-PROP.
 -/
 
 import Init.System.FilePath

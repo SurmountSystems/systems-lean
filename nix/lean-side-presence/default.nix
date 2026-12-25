@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Unlicense
 # Pure Nix Lean-side dual presence: required files, honesty tokens,
-# leanprover/lean4:v4.35.0 in src/lean4/lean-toolchain and
+# leanprover/lean4:v4.37.1 in src/lean4/lean-toolchain and
 # src/systems/lean-toolchain, and banned-jargon walk under
 # src/lean4/examples/*.lean. Fail-closed on missing paths, missing tokens,
 # missing toolchain pin, or forbidden jargon. No bash, no ripgrep, no Python.

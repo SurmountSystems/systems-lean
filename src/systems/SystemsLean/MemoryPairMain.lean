@@ -1,11 +1,16 @@
 /-
 SPDX-License-Identifier: Unlicense
 
+UNIT_SURFACE host surface. Module: SystemsLean.MemoryPairMain
+namespace SystemsLean.MemoryPairMain
+not freestanding C. linear resource.
+
 Lake executable slake-memory-pair.
 Pairs scheduler SAMPLE lines with an independent monitor log by calling
 SlakeCheckLogCompare.pairByNearestTimestamp, memoryPairInsideTolerance,
 absDiffBytes, and absDiffPercentOfLarger.
-This file does not sample resident memory.
+Quotes one live paired RSS/memory sample. The executable does not sample
+resident memory. It reads scheduler and monitor logs.
 Tool log lines use SystemsLean.ToolLog at the default threshold log.
 -/
 
@@ -14,7 +19,7 @@ import SystemsLean.ToolLog
 
 -- toolLogWrite at defaultToolLogThreshold. Open failure keeps the caller's exit code.
 def writeDefaultToolLog (level : ToolLogLevel) (message : String) : IO Unit := do
-  let ms ← IO.monoMsNow
+  let ms <- IO.monoMsNow
   try
     IO.FS.withFile "/dev/stderr" IO.FS.Mode.append fun handle =>
       toolLogWrite handle defaultToolLogThreshold level (toString ms) message
@@ -35,7 +40,7 @@ structure PairArgs where
 def parsePairArgs (args : List String) : Except String PairArgs :=
   go { schedulerLog := none, monitorLog := none } args
 where
-  go (acc : PairArgs) : List String → Except String PairArgs
+  go (acc : PairArgs) : List String -> Except String PairArgs
     | [] => Except.ok acc
     | "--" :: rest => go acc rest
     | "--scheduler-log" :: path :: rest =>
@@ -44,10 +49,10 @@ where
       go { acc with monitorLog := some path } rest
     | _ => Except.error usage
 
-def lineKVs (line : String) : List (String × String) :=
+def lineKVs (line : String) : List (Prod String String) :=
   (line.splitOn " ").filterMap SlakeCheckLogCompare.parseKV
 
-def kvNat (key : String) (toks : List (String × String)) : Option Nat :=
+def kvNat (key : String) (toks : List (Prod String String)) : Option Nat :=
   match toks with
   | [] => none
   | (k, v) :: rest =>
@@ -75,14 +80,14 @@ def schedulerSample (line : String) : Option SlakeCheckLogCompare.ResidentSample
     | some ts, some resident => some { timestampSec := ts, residentBytes := resident }
     | _, _ => none
 
-def collect (parse : String → Option SlakeCheckLogCompare.ResidentSample)
+def collect (parse : String -> Option SlakeCheckLogCompare.ResidentSample)
     (text : String) : List SlakeCheckLogCompare.ResidentSample :=
   (text.splitOn "\n").foldl (fun acc line =>
     match parse line with
     | none => acc
     | some sample => acc ++ [sample]) []
 
-def meanOf : List Nat → Nat
+def meanOf : List Nat -> Nat
   | [] => 0
   | xs => xs.foldl (fun acc n => acc + n) 0 / xs.length
 
@@ -142,6 +147,58 @@ def foldPair (acc : PairFold) (sched : SlakeCheckLogCompare.ResidentSample)
       diffPercent := acc.diffPercent ++ [diffP]
     }
 
+-- Live paired RSS/memory sample on surmount-2 2026-12-25T22:48:49Z.
+-- Process: nix-daemon pid 1904.
+-- RSS is `ps -o rss=` kibibytes 38656.
+-- Memory is `/proc/1904/status` VmRSS kibibytes 38656 times 1024.
+-- Spec: /home/hunter/Projects/surmount/specs/0002_Systems_Lean.lean clause 3.11.
+-- Log: /mnt/hdd/projects/iso/var/memory-pair-live-2026-12-25.log
+-- sha256: 38e60f6291cd0062e0c6d321e2f1fb310dde8c3942f264a0f3072ea1862a5197
+-- Both readings share ts=1798238929. Timestamp gap is 0, inside 1 second.
+-- 38656 * 1024 = 39583744.
+-- RSS bytes = 39583744. Memory resident_bytes = 39583744.
+-- diff = 0. larger = 39583744.
+-- diff * 100 = 0. larger * 1 = 39583744.
+-- 0 <= 39583744 is true.
+def liveMonitorRssKib : Nat := 38656
+def liveMemoryResidentBytes : Nat := 39583744
+def livePairTimestampSec : Nat := 1798238929
+
+def liveSchedulerSampleLine : String :=
+  "SAMPLE ts=1798238929 resident_bytes=39583744"
+
+def liveMonitorSampleLine : String :=
+  "ts=1798238929 rss_kib=38656"
+
+-- guard_live_pair_rss_kib_times_1024
+#guard liveMonitorRssKib * 1024 == liveMemoryResidentBytes
+
+-- guard_live_pair_within_one_percent
+-- 0 * 100 = 0. 39583744 * 1 = 39583744. 0 <= 39583744.
+#guard
+  SlakeCheckLogCompare.withinLockedTolerance
+    liveMemoryResidentBytes (liveMonitorRssKib * 1024) == true &&
+    decide
+      (SlakeCheckLogCompare.absDiffBytes
+          liveMemoryResidentBytes (liveMonitorRssKib * 1024) * 100 <=
+        Nat.max liveMemoryResidentBytes (liveMonitorRssKib * 1024) * 1)
+
+-- guard_live_pair_parsers_and_timestamp_window
+#guard
+  match schedulerSample liveSchedulerSampleLine,
+      monitorSample liveMonitorSampleLine with
+  | some sched, some mon =>
+    match SlakeCheckLogCompare.pairByNearestTimestamp sched [mon] with
+    | some pair =>
+      timeOk pair &&
+        SlakeCheckLogCompare.memoryPairInsideTolerance pair &&
+        sched.timestampSec == livePairTimestampSec &&
+        mon.timestampSec == livePairTimestampSec &&
+        sched.residentBytes == liveMemoryResidentBytes &&
+        mon.residentBytes == liveMonitorRssKib * 1024
+    | none => false
+  | _, _ => false
+
 def main (args : List String) : IO UInt32 := do
   writeDefaultToolLog ToolLogLevel.log "memory-pair start"
   match parsePairArgs args with
@@ -157,8 +214,8 @@ def main (args : List String) : IO UInt32 := do
         IO.eprintln "REJECTED monitor-is-scheduler-log"
         return 1
       else
-        let schedText ← IO.FS.readFile schedPath
-        let monText ← IO.FS.readFile monPath
+        let schedText <- IO.FS.readFile schedPath
+        let monText <- IO.FS.readFile monPath
         let schedulers := collect schedulerSample schedText
         let monitors := collect monitorSample monText
         if schedulers.isEmpty then
@@ -169,7 +226,7 @@ def main (args : List String) : IO UInt32 := do
           let mut acc : PairFold :=
             { outside := 0, unpaired := 0, diffBytes := [], diffPercent := [] }
           for sample in schedulers do
-            let next ← foldPair acc sample monitors
+            let next <- foldPair acc sample monitors
             acc := next
           let count := schedulers.length
           IO.println

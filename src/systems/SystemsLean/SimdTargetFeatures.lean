@@ -2,6 +2,7 @@
 SPDX-License-Identifier: Unlicense
 
 Module: SystemsLean.SimdTargetFeatures
+UNIT_SURFACE host surface. Not freestanding emit. EDGE-RUNTIME.
 Pure check for three CPU features: AVX2, FMA, and BMI2.
 This tree has no spec 2 SIMD directive. The spellings are the
 Operator's CPU-feature names, plus the compiler flags -mavx2,
@@ -398,7 +399,7 @@ def deltaReconcile (x : Nat) : Bool :=
 
 #guard (multiplyThenAdd 3).roundings = 2
 
-#guard decide (explicitAvx2FmaKernelModel 3 ≠ scalarReference 3)
+#guard decide (explicitAvx2FmaKernelModel 3 != scalarReference 3)
 
 /-- Integer-model theorem. The integer values agree at input 3.
 This is not an AVX2 hardware proof and it is not an IEEE float proof. -/
@@ -410,7 +411,7 @@ theorem deltaReconcile_model_at_3 : deltaReconcile 3 = true := by
 The FMA model counts one rounding step. Multiply-then-add counts two.
 This is not an AVX2 hardware proof and it is not an IEEE float proof. -/
 theorem roundings_differ_at_3 :
-    (explicitAvx2FmaKernelModel 3).roundings ≠ (multiplyThenAdd 3).roundings := by
+    (explicitAvx2FmaKernelModel 3).roundings != (multiplyThenAdd 3).roundings := by
   unfold explicitAvx2FmaKernelModel multiplyThenAdd
   decide
 

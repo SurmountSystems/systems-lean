@@ -1,6 +1,11 @@
 /-
 SPDX-License-Identifier: Unlicense
 
+UNIT_SURFACE host surface. Module: SystemsLean.CheckRecordMain
+namespace SystemsLean.CheckRecordMain
+not freestanding C. EDGE-PROP.
+Checker log.
+
 Lake executable slake-check-record.
 Builds one SlakeCheckLogCompare.CheckRecord and calls checkRecordComplete.
 A path under /tmp is rejected by that function. Exit 0 is accepted.
@@ -13,7 +18,7 @@ import SystemsLean.ToolLog
 
 -- toolLogWrite at defaultToolLogThreshold. Open failure keeps the caller's exit code.
 def writeDefaultToolLog (level : ToolLogLevel) (message : String) : IO Unit := do
-  let ms ← IO.monoMsNow
+  let ms <- IO.monoMsNow
   try
     IO.FS.withFile "/dev/stderr" IO.FS.Mode.append fun handle =>
       toolLogWrite handle defaultToolLogThreshold level (toString ms) message
@@ -43,7 +48,7 @@ def emptyAcc : RecordAcc :=
     exitCode := none
     logLines := [] }
 
-def splitKey (line : String) : Option (String × String) :=
+def splitKey (line : String) : Option (Prod String String) :=
   match line.splitOn "=" with
   | [] => none
   | key :: rest =>
@@ -69,7 +74,7 @@ def addKey (acc : RecordAcc) (key value : String) : Except String RecordAcc :=
     Except.ok acc
 
 def parseLines (lines : List String) : Except String RecordAcc :=
-  let rec go (acc : RecordAcc) : List String → Except String RecordAcc
+  let rec go (acc : RecordAcc) : List String -> Except String RecordAcc
     | [] => Except.ok acc
     | line :: rest =>
       let trimmed := line.trimAscii.copy
@@ -99,7 +104,7 @@ structure FlagAcc where
 def parseFlags (args : List String) : Except String FlagAcc :=
   go { recordFile := none, acc := emptyAcc } args
 where
-  go (flag : FlagAcc) : List String → Except String FlagAcc
+  go (flag : FlagAcc) : List String -> Except String FlagAcc
     | [] => Except.ok flag
     | "--" :: rest => go flag rest
     | "--record" :: path :: rest =>
@@ -139,7 +144,7 @@ def report (record : SlakeCheckLogCompare.CheckRecord) : IO UInt32 := do
     IO.println "REJECTED"
     return 1
 
-def hasWorkArg : List String → Bool
+def hasWorkArg : List String -> Bool
   | [] => false
   | "--" :: rest => hasWorkArg rest
   | _ :: _ => true
@@ -159,7 +164,7 @@ def main (args : List String) : IO UInt32 := do
     | Except.ok flag =>
       match flag.recordFile with
       | some path =>
-        let text ← IO.FS.readFile path
+        let text <- IO.FS.readFile path
         match parseLines (text.splitOn "\n") with
         | Except.error msg =>
           writeDefaultToolLog ToolLogLevel.error "check-record record parse error"

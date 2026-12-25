@@ -34,7 +34,7 @@
     # Classic Lean C runtime API / headers
     "lean_object"
     "lean_inc"
-    "lean_dec"
+    "lean_dec("
     "lean_alloc_object"
     "lean_alloc_small"
     "lean_initialize"

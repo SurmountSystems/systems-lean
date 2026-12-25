@@ -12,6 +12,9 @@
   are none. Those are not a SafeC judgment.
   A def whose name is not productToSafeC is not accepted.
   An axiom is not accepted.
+
+  UNIT_SURFACE host surface. Module: SystemsLean.ProductToSafeC
+  Not freestanding emit. extract boundary.
 -/
 
 import Lean
@@ -223,12 +226,12 @@ def emitCase (i : Nat) (row : Lowered) : String :=
     ++ payloadText row ++ "};\n"
     ++ "  }\n"
 
-def emitCases (rows : List (Nat × Lowered)) : String :=
+def emitCases (rows : List (Prod Nat Lowered)) : String :=
   match rows with
   | [] => ""
   | (i, row) :: rest => emitCase i row ++ emitCases rest
 
-def indexedFrom (i : Nat) (rows : List Lowered) : List (Nat × Lowered) :=
+def indexedFrom (i : Nat) (rows : List Lowered) : List (Prod Nat Lowered) :=
   match rows with
   | [] => []
   | r :: rest => (i, r) :: indexedFrom (i + 1) rest
@@ -251,7 +254,7 @@ def emitOneCheck (i : Nat) (row : Lowered) : String :=
     ++ "    return 0;\n"
     ++ "  }\n"
 
-def emitCheckList (rows : List (Nat × Lowered)) : String :=
+def emitCheckList (rows : List (Prod Nat Lowered)) : String :=
   match rows with
   | [] => ""
   | (i, row) :: rest => emitOneCheck i row ++ emitCheckList rest

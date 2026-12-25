@@ -15,6 +15,9 @@
   The name productToRust is 13 bytes. That 13 is not the RustJudgment length.
   A def whose name is not productToRust is not accepted.
   An axiom is not accepted.
+
+  UNIT_SURFACE host surface. Module: SystemsLean.ProductToRust
+  Not freestanding emit. extract boundary.
 -/
 
 import Lean

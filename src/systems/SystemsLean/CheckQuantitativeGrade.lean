@@ -5,6 +5,9 @@
   Rejecting an unused linear value is not clause 3.5 by itself.
   These declarations call SystemsLean.Mult. They do not scan source text.
   SPDX: Unlicense
+  UNIT_SURFACE host surface. Module: SystemsLean.CheckQuantitativeGrade
+  not freestanding C. linear resource.
+  Occupancy grade.
 -/
 
 import SystemsLean.Mult

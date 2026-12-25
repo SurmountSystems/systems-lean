@@ -9,6 +9,9 @@
   The call is the failure else that runs when product_to_safe_c_code is not 1.
   Never writes src/systems/emit/slake_freestanding.c.
   No malloc. No Lean runtime. No garbage collector.
+
+  UNIT_SURFACE host surface. Module: SystemsLean.ApplyMatch
+  Not freestanding emit. MULT-1.
 -/
 
 import Lean
@@ -49,7 +52,7 @@ def asStringLit? (e : Expr) : Option String :=
   | .lit (.strVal s) => some s
   | _ => none
 
-def lookup (ctx : Array (FVarId × String)) (id : FVarId) : Option String :=
+def lookup (ctx : Array (Prod FVarId String)) (id : FVarId) : Option String :=
   ctx.findSome? fun p => if p.1 == id then some p.2 else none
 
 def lastN (e : Expr) (k : Nat) : MetaM (Array Expr) := do
@@ -114,7 +117,7 @@ partial def isKnown (e : Expr) : Bool :=
       | some n => n.getPrefix == `SystemsLean.Mult
       | none => false)
 
-partial def emitValue (ctx : Array (FVarId × String)) (e : Expr) : E String := do
+partial def emitValue (ctx : Array (Prod FVarId String)) (e : Expr) : E String := do
   let e <- prep e 8
   if e.isFVar then
     match lookup ctx e.fvarId! with
@@ -190,7 +193,7 @@ partial def emitValue (ctx : Array (FVarId × String)) (e : Expr) : E String := 
       | _ => throwError s!"unsupported app {toString e}"
   throwError s!"cannot lower value {toString e}"
 
-partial def emitCond (ctx : Array (FVarId × String)) (e : Expr) : E String := do
+partial def emitCond (ctx : Array (Prod FVarId String)) (e : Expr) : E String := do
   let e <- prep e 8
   let t <- whnf (<- inferType e)
   if t.isProp then
@@ -219,7 +222,7 @@ partial def emitCond (ctx : Array (FVarId × String)) (e : Expr) : E String := d
     emitValue ctx e
 
 /-- Bool.rec false-branch then true-branch. Same C shape as a conditional. -/
-partial def emitBoolRec (ctx : Array (FVarId × String)) (e : Expr) (except : Bool) : E String := do
+partial def emitBoolRec (ctx : Array (Prod FVarId String)) (e : Expr) (except : Bool) : E String := do
   let args := e.getAppArgs
   let mut lambdas : Array Expr := #[]
   let mut scrut : Option Expr := none
@@ -244,7 +247,7 @@ partial def emitBoolRec (ctx : Array (FVarId × String)) (e : Expr) (except : Bo
   let fPair <- emitAlt ctx falseB except
   return s!"if ({c}) \{\n{tPair.2}} else \{\n{fPair.2}}\n"
 
-partial def emitStmt (ctx : Array (FVarId × String)) (e : Expr) (except : Bool) : E String := do
+partial def emitStmt (ctx : Array (Prod FVarId String)) (e : Expr) (except : Bool) : E String := do
   let e <- prep e 8
   if e.isAppOf ``Bool.rec then
     return (<- emitBoolRec ctx e except)
@@ -264,7 +267,7 @@ partial def emitStmt (ctx : Array (FVarId × String)) (e : Expr) (except : Bool)
     return (<- emitMatch ctx m except)
   emitReturn ctx e except
 
-partial def emitOption (ctx : Array (FVarId × String)) (info : InductiveVal)
+partial def emitOption (ctx : Array (Prod FVarId String)) (info : InductiveVal)
     (m : MatcherApp) (except : Bool) : E String := do
   if info.ctors.length != 2 || m.alts.size != 2 then
     throwError s!"option alts {m.alts.size} ctors {info.ctors.length}"
@@ -289,7 +292,7 @@ partial def emitOption (ctx : Array (FVarId × String)) (info : InductiveVal)
   return "{\nint " ++ ident ++ " = " ++ discr ++ ";\nif (" ++ ident
     ++ " < 0) {\n" ++ nonePair.2 ++ "} else {\n" ++ somePair.2 ++ "}\n}\n"
 
-partial def emitExcept (ctx : Array (FVarId × String)) (info : InductiveVal)
+partial def emitExcept (ctx : Array (Prod FVarId String)) (info : InductiveVal)
     (m : MatcherApp) (except : Bool) : E String := do
   if info.ctors.length != 2 || m.alts.size != 2 then
     throwError s!"except alts {m.alts.size} ctors {info.ctors.length}"
@@ -314,7 +317,7 @@ partial def emitExcept (ctx : Array (FVarId × String)) (info : InductiveVal)
   return "{\nslake_judge_except " ++ ident ++ " = " ++ discr ++ ";\nif ("
     ++ ident ++ ".code != 0) {\n" ++ errPair.2 ++ "} else {\n" ++ okPair.2 ++ "}\n}\n"
 
-partial def emitMatch (ctx : Array (FVarId × String)) (m : MatcherApp) (except : Bool) : E String := do
+partial def emitMatch (ctx : Array (Prod FVarId String)) (m : MatcherApp) (except : Bool) : E String := do
   let mut infos : Array InductiveVal := #[]
   for d in m.discrs do
     let t <- whnf (<- inferType d)
@@ -356,8 +359,8 @@ partial def emitMatch (ctx : Array (FVarId × String)) (m : MatcherApp) (except 
       return out ++ "default: {\n" ++ fallback ++ "}\n}\n"
   nest 0 0
 
-partial def emitAlt (ctx : Array (FVarId × String)) (e : Expr) (except : Bool) :
-    E (String × String) := do
+partial def emitAlt (ctx : Array (Prod FVarId String)) (e : Expr) (except : Bool) :
+    E (Prod String String) := do
   if !e.isLambda then
     let txt <- emitStmt ctx e except
     return ("payload", txt)
@@ -378,7 +381,7 @@ partial def emitAlt (ctx : Array (FVarId × String)) (e : Expr) (except : Bool) 
     let txt <- emitStmt ctx b except
     return (ident, txt)
 
-partial def emitReturn (ctx : Array (FVarId × String)) (e : Expr) (except : Bool) : E String := do
+partial def emitReturn (ctx : Array (Prod FVarId String)) (e : Expr) (except : Bool) : E String := do
   let e <- prep e 8
   if except && e.isAppOf ``Except.error then
     let a <- lastN e 1
@@ -408,7 +411,7 @@ def emitFun (n : Name) : E String := do
     return "static slake_judge_except matchUsage(int scrut, int var, int body) {\nint one;\nslake_judge_except e;\n(void)var;\n(void)body;\nif ((scrut == 0)) {\nreturn (slake_judge_except){1, \"erased value demanded at runtime\"};\n} else {\ne = runtimeUseGrade();\nif (e.code != 0) {\nreturn e;\n} else {\none = subjectGrade(1);\nif (leGrade(one, scrut)) {\nreturn (slake_judge_except){0, \"\"};\n} else {\nreturn (slake_judge_except){1, \"erased value demanded at runtime\"};\n}\n}\n}\n}\n"
   let ci <- getConstInfoDefn n
   lambdaTelescope ci.value fun xs body => do
-    let mut ctx : Array (FVarId × String) := #[]
+    let mut ctx : Array (Prod FVarId String) := #[]
     let mut params : Array String := #[]
     let mut i := 0
     for x in xs do

@@ -1,6 +1,10 @@
 /-
 SPDX-License-Identifier: Unlicense
 
+UNIT_SURFACE host surface. Module: SystemsLean.ToolLog
+not freestanding C. RUNTIME-FS.
+Host namespace SystemsLean.ToolLog.
+
 Tool log levels for a caller-supplied handle.
 A message is emitted only when its rank is at least the threshold rank.
 The default threshold is log, so trace and debug stay off.
@@ -14,7 +18,7 @@ inductive ToolLogLevel where
   | error
   deriving DecidableEq, Repr
 
-def toolLogRank : ToolLogLevel → Nat
+def toolLogRank : ToolLogLevel -> Nat
   | ToolLogLevel.trace => 0
   | ToolLogLevel.debug => 1
   | ToolLogLevel.log => 2
@@ -24,9 +28,9 @@ def toolLogRank : ToolLogLevel → Nat
 def defaultToolLogThreshold : ToolLogLevel := ToolLogLevel.log
 
 def toolLogEnabled (threshold messageLevel : ToolLogLevel) : Bool :=
-  decide (toolLogRank messageLevel ≥ toolLogRank threshold)
+  decide (toolLogRank messageLevel >= toolLogRank threshold)
 
-def toolLogLevelName : ToolLogLevel → String
+def toolLogLevelName : ToolLogLevel -> String
   | ToolLogLevel.trace => "trace"
   | ToolLogLevel.debug => "debug"
   | ToolLogLevel.log => "log"

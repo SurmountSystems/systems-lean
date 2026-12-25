@@ -1,5 +1,8 @@
 /-
 SPDX-License-Identifier: Unlicense
+
+UNIT_SURFACE host surface. Module: SystemsLean.MissionAccountCheck
+not freestanding C. ConsumeToken.
 -/
 
 import SystemsLean.MissionUseful
@@ -11,7 +14,7 @@ def encodingPath : System.FilePath :=
   System.FilePath.mk "/home/hunter/Projects/surmount/specs/0002_Systems_Lean.lean"
 
 /-- Verdict is a structure. useful is the Bool. There is no notUseful constructor. -/
-def verdictNotUseful : SystemsLean.MissionUseful.Verdict → Bool :=
+def verdictNotUseful : SystemsLean.MissionUseful.Verdict -> Bool :=
   fun v => !v.useful
 
 /-- At most 80 characters. A tab or newline in that prefix becomes a space. -/
@@ -25,10 +28,10 @@ def main (args : List String) : IO UInt32 := do
     (match args with
     | p :: _ => System.FilePath.mk p
     | [] => encodingPath)
-  let counted ← SystemsLean.MissionUseful.quantify
-  let text ← IO.FS.readFile encodingFile
+  let counted <- SystemsLean.MissionUseful.quantify
+  let text <- IO.FS.readFile encodingFile
   let parsed := SystemsLean.SpecLineAccount.parseMdTexts text
-  let sources ← SystemsLean.SpecLineAccount.readProductLeanSources
+  let sources <- SystemsLean.SpecLineAccount.readProductLeanSources
   let decls := SystemsLean.SpecLineAccount.declsFromSources sources
   let accounted := SystemsLean.SpecLineAccount.accountFrom decls parsed
   let commentCase :=
@@ -39,7 +42,7 @@ def main (args : List String) : IO UInt32 := do
     SystemsLean.MissionUseful.classifyText SystemsLean.MissionUseful.fixtureStatus
   let gradeCase :=
     SystemsLean.MissionUseful.classifyText SystemsLean.MissionUseful.fixtureStringGrade
-  let checks : Array (Bool × String) := #[
+  let checks : Array (Prod Bool String) := #[
     (counted.useful + counted.notUseful == counted.considered,
       "useful + notUseful = considered"),
     (verdictNotUseful commentCase, "classifyText comment-only is not useful"),

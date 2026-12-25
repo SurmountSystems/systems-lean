@@ -6,7 +6,8 @@
   Definitions are in namespace SystemsLean.CapableWriteHc. No main.
   Does not import FreestandingEmit.
   Stage id: SLAKE_SELF_HOST_PRODUCT_PATH_FREESTANDING_CAPABLE_WRITE_HC_V0.
-  Not freestanding emit residual free. Not residual free. not PROVABLY.
+  Not freestanding emit residual free. Not residual free. Not PROVABLY.
+  Stage honesty: not residual free; not PROVABLY; no product GC.
   No garbage collector in this file.
   UNIT_SURFACE host surface.
 -/

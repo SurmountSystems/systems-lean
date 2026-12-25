@@ -8,6 +8,9 @@ The script end line is `WALK_DONE names=N pass=P fail=F`.
 `main --checks NAMESFILE` keeps `concurrentChecks` module checks in flight.
 That constant is 32. A finish starts the next unstarted name immediately.
 No flag lowers 32. Elaborating this file does not spawn those checks.
+
+UNIT_SURFACE host surface. Module: SystemsLean.SlakeCheckLogCompare
+Not freestanding emit. RUNTIME-FS.
 -/
 
 namespace SlakeCheckLogCompare
@@ -30,7 +33,7 @@ structure CompareResult where
   arithmeticOk : Bool
   deriving Repr
 
-def parseKV (tok : String) : Option (String × String) :=
+def parseKV (tok : String) : Option (Prod String String) :=
   match String.splitOn tok "=" with
   | [k, v] => some (k, v)
   | _ => none
@@ -127,11 +130,11 @@ inductive PoolEvent where
   | finish (nameIndex : Nat)
   deriving Repr, DecidableEq, BEq
 
-def hasNat : List Nat → Nat → Bool
+def hasNat : List Nat -> Nat -> Bool
   | [], _ => false
   | y :: rest, n => y == n || hasNat rest n
 
-def removeNat : List Nat → Nat → List Nat
+def removeNat : List Nat -> Nat -> List Nat
   | [], _ => []
   | y :: rest, n => if y == n then removeNat rest n else y :: removeNat rest n
 
@@ -158,11 +161,11 @@ def schedulePool (names : List String) (finishOrder : List Nat) : List PoolEvent
 
 /-- Names in the order `schedulePool` starts them. -/
 def poolStartOrder (names : List String) (finishOrder : List Nat) : List String :=
-  let rec nameAt : List String → Nat → Option String
+  let rec nameAt : List String -> Nat -> Option String
     | [], _ => none
     | n :: _, 0 => some n
     | _ :: rest, Nat.succ j => nameAt rest j
-  let rec go : List PoolEvent → List String
+  let rec go : List PoolEvent -> List String
     | [] => []
     | .finish _ :: rest => go rest
     | .start i :: rest =>
@@ -179,7 +182,7 @@ def moduleNames (n : Nat) : List String :=
 
 /-- In-flight count after every prefix is at most `cap`. -/
 def inFlightNeverExceeds (cap : Nat) (events : List PoolEvent) : Bool :=
-  let rec go (n : Nat) : List PoolEvent → Bool
+  let rec go (n : Nat) : List PoolEvent -> Bool
     | [] => true
     | .start _ :: rest =>
       let n' := n + 1
@@ -191,7 +194,7 @@ def inFlightNeverExceeds (cap : Nat) (events : List PoolEvent) : Bool :=
 /-- While a name is still unstarted, the event after a finish is a start.
     A group barrier (finish, then another finish, before the next start) is false. -/
 def refillBeforeNextFinish (nameCount : Nat) (events : List PoolEvent) : Bool :=
-  let rec go (starts : Nat) : List PoolEvent → Bool
+  let rec go (starts : Nat) : List PoolEvent -> Bool
     | [] => true
     | .start _ :: rest => go (starts + 1) rest
     | .finish _ :: rest =>
@@ -207,14 +210,14 @@ def refillBeforeNextFinish (nameCount : Nat) (events : List PoolEvent) : Bool :=
     Thirty-two names have already started and this is the first finish,
     so 31 of that first window are still in flight. -/
 def index32StartsOnFirstFinish (events : List PoolEvent) : Bool :=
-  let rec go (starts : Nat) (finishes : Nat) : List PoolEvent → Bool
+  let rec go (starts : Nat) (finishes : Nat) : List PoolEvent -> Bool
     | [] => false
     | .finish _ :: .start 32 :: _ => starts == 32 && finishes == 0
     | .finish _ :: _ => false
     | .start _ :: rest => go (starts + 1) finishes rest
   go 0 0 events
 
-def startedIndices : List PoolEvent → List Nat
+def startedIndices : List PoolEvent -> List Nat
   | [] => []
   | .start i :: rest => i :: startedIndices rest
   | .finish _ :: rest => startedIndices rest
@@ -240,7 +243,7 @@ def batchBarrierTrace : List PoolEvent :=
 #guard poolStartOrder (moduleNames 40) [0] == (List.range 33).map moduleNameAt
 
 def passedFromStdout (name stdout : String) : Bool :=
-  let rec go (seen : Bool) : List String → Bool
+  let rec go (seen : Bool) : List String -> Bool
     | [] => seen
     | line :: rest =>
       let t := line.trimAscii.copy
@@ -276,7 +279,7 @@ partial def poolTrace (count : Nat) : List PoolStep :=
   go 0 0 [] []
 
 def maxInFlight (trace : List PoolStep) : Nat :=
-  let rec go (live max : Nat) : List PoolStep → Nat
+  let rec go (live max : Nat) : List PoolStep -> Nat
     | [] => max
     | .start _ :: t => go (live + 1) (Nat.max max (live + 1)) t
     | .finish _ :: t => go (live - 1) max t
@@ -291,13 +294,13 @@ def maxInFlight (trace : List PoolStep) : Nat :=
 def checkElf : String :=
   "/nix/store/1z7byiviiga5zffpdfaxa87qikfs0r8l-slake-bootstrap"
 
-def checkEnv : Array (String × Option String) := #[
+def checkEnv : Array (Prod String (Option String)) := #[
   ("LEAN_NUM_THREADS", some "1"),
-  ("LEAN_SYSROOT", some "/nix/store/4bfysnfphwfi7yy4rx1plkr51c2q0s92-lean4-4.35.0"),
+  ("LEAN_SYSROOT", some "/nix/store/mnbhn2vlxvhjm1lzkxilq19by1zgi9nr-lean4-4.37.1"),
   ("SLAKE_OLEAN_DIR", some "/home/nixbuilder/iso/build/package-typecheck"),
   ("SLAKE_SYSTEMS_ROOT", some "/home/nixbuilder/iso/src/systems"),
-  ("LD_LIBRARY_PATH", some "/nix/store/4bfysnfphwfi7yy4rx1plkr51c2q0s92-lean4-4.35.0/lib/lean"),
-  ("LD_PRELOAD", some "/nix/store/4bfysnfphwfi7yy4rx1plkr51c2q0s92-lean4-4.35.0/lib/lean/libleanshared.so")
+  ("LD_LIBRARY_PATH", some "/nix/store/mnbhn2vlxvhjm1lzkxilq19by1zgi9nr-lean4-4.37.1/lib/lean"),
+  ("LD_PRELOAD", some "/nix/store/mnbhn2vlxvhjm1lzkxilq19by1zgi9nr-lean4-4.37.1/lib/lean/libleanshared.so")
 ]
 
 /-- One log line. Newlines in process text must not split a FAIL row. -/
@@ -314,11 +317,11 @@ def slotFailReason (stdout stderr : String) (code : UInt32) : String :=
   else if outText != "" then outText
   else s!"exit={code}"
 
-abbrev Slot := Task (String × Except IO.Error (Bool × String))
+abbrev Slot := Task (Prod String (Except IO.Error (Prod Bool String)))
 
 def startSlot (name : String) : IO Slot := do
-  let task ← IO.asTask (prio := Task.Priority.dedicated) do
-    let out ← IO.Process.output {
+  let task <- IO.asTask (prio := Task.Priority.dedicated) do
+    let out <- IO.Process.output {
       cmd := "/run/current-system/sw/bin/nice"
       args := #[ "-n", "19", checkElf, "--slake-check", name ]
       cwd := some "/home/nixbuilder/iso"
@@ -332,22 +335,22 @@ def startSlot (name : String) : IO Slot := do
     | Except.ok payload => (name, Except.ok payload)
     | Except.error err => (name, Except.error err)
 
-partial def fill (pending : List String) (live : List Slot) : IO (List String × List Slot) := do
+partial def fill (pending : List String) (live : List Slot) : IO (Prod (List String) (List Slot)) := do
   if live.length >= concurrentChecks then
     return (pending, live)
   else
     match pending with
     | [] => return ([], live)
     | name :: rest =>
-      let slot ← startSlot name
+      let slot <- startSlot name
       fill rest (live ++ [slot])
 
-partial def drain (pending : List String) (live : List Slot) (pass fail : Nat) : IO (Nat × Nat) := do
-  let (pending, live) ← fill pending live
+partial def drain (pending : List String) (live : List Slot) (pass fail : Nat) : IO (Prod Nat Nat) := do
+  let (pending, live) <- fill pending live
   match live with
   | [] => return (pass, fail)
   | head :: tail =>
-    let ((name, result), rest) ← IO.waitAny' (head :: tail) (Nat.succ_pos _)
+    let ((name, result), rest) <- IO.waitAny' (head :: tail) (Nat.succ_pos _)
     match result with
     | Except.ok (true, _) => drain pending rest (pass + 1) fail
     | Except.ok (false, reason) =>
@@ -358,9 +361,9 @@ partial def drain (pending : List String) (live : List Slot) (pass fail : Nat) :
       drain pending rest pass (fail + 1)
 
 def runChecks (namesPath : System.FilePath) : IO UInt32 := do
-  let text ← IO.FS.readFile namesPath
+  let text <- IO.FS.readFile namesPath
   let names := (String.splitOn text "\n").filter fun line => line != ""
-  let (pass, fail) ← drain names [] 0 0
+  let (pass, fail) <- drain names [] 0 0
   let line := s!"WALK_DONE names={names.length} pass={pass} fail={fail}"
   IO.println (render (compareLog line baselineNames baselinePass baselineFail))
   return 0
@@ -380,7 +383,7 @@ def parseArgs (args : List String) : Except String Args :=
   | [] => Except.error usage
   | path :: rest => go { path := path, wait := false, baseNames := baselineNames, basePass := baselinePass, baseFail := baselineFail } rest
 where
-  go (a : Args) : List String → Except String Args
+  go (a : Args) : List String -> Except String Args
     | [] => Except.ok a
     | "--wait" :: xs => go { a with wait := true } xs
     | "--baseline-names" :: n :: xs =>
@@ -398,7 +401,7 @@ where
     | _ => Except.error usage
 
 partial def poll (a : Args) : IO UInt32 := do
-  let text ← IO.FS.readFile a.path
+  let text <- IO.FS.readFile a.path
   let result := compareLog text a.baseNames a.basePass a.baseFail
   if result.finished then
     IO.println (render result)
@@ -423,7 +426,7 @@ def checkCwd : System.FilePath :=
   "/home/nixbuilder/iso"
 
 def leanSysroot : String :=
-  "/nix/store/4bfysnfphwfi7yy4rx1plkr51c2q0s92-lean4-4.35.0"
+  "/nix/store/mnbhn2vlxvhjm1lzkxilq19by1zgi9nr-lean4-4.37.1"
 
 def niceBin : String :=
   "/run/current-system/sw/bin/nice"
@@ -460,20 +463,20 @@ structure Flight where
   child : IO.Process.Child checkStdio
   task : Task (Except IO.Error ModuleCheckDone)
 
-def nonemptyLines : List String → List String
+def nonemptyLines : List String -> List String
   | [] => []
   | line :: rest =>
     let t := line.trimAscii.copy
     if t == "" then nonemptyLines rest else t :: nonemptyLines rest
 
-def enumerate (names : List String) : List (Nat × String) :=
-  let rec go (i : Nat) : List String → List (Nat × String)
+def enumerate (names : List String) : List (Prod Nat String) :=
+  let rec go (i : Nat) : List String -> List (Prod Nat String)
     | [] => []
     | n :: rest => (i, n) :: go (i + 1) rest
   go 0 names
 
 def spawnModuleCheck (index : Nat) (name : String) : IO Flight := do
-  let child ← IO.Process.spawn {
+  let child <- IO.Process.spawn {
     cmd := niceBin
     args := moduleCheckArgv name
     cwd := some checkCwd
@@ -483,9 +486,9 @@ def spawnModuleCheck (index : Nat) (name : String) : IO Flight := do
     inheritEnv := true
   }
   let act : IO ModuleCheckDone := do
-    let stdoutTask ← IO.asTask child.stdout.readToEnd Task.Priority.dedicated
-    let code ← child.wait
-    let _stdout ← IO.ofExcept stdoutTask.get
+    let stdoutTask <- IO.asTask child.stdout.readToEnd Task.Priority.dedicated
+    let code <- child.wait
+    let _stdout <- IO.ofExcept stdoutTask.get
     -- The ELF returns 0 and does not print RESULT=pass.
     return {
       index
@@ -493,18 +496,18 @@ def spawnModuleCheck (index : Nat) (name : String) : IO Flight := do
       passed := code == 0
       exitCode := code
     }
-  let task ← IO.asTask act Task.Priority.dedicated
+  let task <- IO.asTask act Task.Priority.dedicated
   return { index, name, child, task }
 
 /-- Wait until one in-flight child exits. The proof is `List.length` of a cons. -/
-def waitFirst (flight : List Flight) : IO (ModuleCheckDone × List Flight) := do
+def waitFirst (flight : List Flight) : IO (Prod ModuleCheckDone (List Flight)) := do
   match flight with
   | [] => throw <| IO.userError "pool wait with nothing in flight"
   | slot :: rest =>
     have hlen : 0 < (slot.task :: rest.map (fun item => item.task)).length := by
       rw [List.length_cons]
       apply Nat.zero_lt_succ
-    let (result, _) ← IO.waitAny' (slot.task :: rest.map (fun item => item.task)) hlen
+    let (result, _) <- IO.waitAny' (slot.task :: rest.map (fun item => item.task)) hlen
     match result with
     | .error err => throw err
     | .ok done =>
@@ -524,11 +527,11 @@ def admitWorker (inFlight queued : Nat) : Bool :=
 
 theorem admitWorker_false_when_inFlight_atLeast32
     (inFlight queued : Nat)
-    (hFlight : 32 ≤ inFlight)
+    (hFlight : 32 <= inFlight)
     (hQueued : 0 < queued) :
     admitWorker inFlight queued = false := by
   unfold admitWorker
-  have hNot : ¬ inFlight < concurrentChecks := by
+  have hNot : Not (inFlight < concurrentChecks) := by
     rw [concurrentChecks]
     exact Nat.not_lt_of_le hFlight
   have hYes : decide (0 < queued) = true := decide_eq_true hQueued
@@ -552,14 +555,14 @@ def launchCeilingBytes : Nat := 192000000000
 
 /-- Ceiling hold alone. Projected resident bytes above `launchCeilingBytes` return false. -/
 def ceilingAllows (projectedResidentBytes : Nat) : Bool :=
-  decide (projectedResidentBytes ≤ launchCeilingBytes)
+  decide (projectedResidentBytes <= launchCeilingBytes)
 
 theorem ceilingAllows_false_when_aboveLaunchGate
     (projectedResidentBytes : Nat)
     (h : 192000000000 < projectedResidentBytes) :
     ceilingAllows projectedResidentBytes = false := by
   unfold ceilingAllows
-  have hNot : ¬ projectedResidentBytes ≤ launchCeilingBytes := by
+  have hNot : Not (projectedResidentBytes <= launchCeilingBytes) := by
     rw [launchCeilingBytes]
     exact Nat.not_le_of_gt h
   exact decide_eq_false hNot
@@ -616,11 +619,11 @@ def pairTimestampWindowSec : Nat := 1
 /-- True when the byte gap is at most the locked percent of the larger reading.
     ToleranceNumber: 1
     ToleranceUnit: percent of the larger of the two resident-byte readings
-    The test is `diff * 100 ≤ larger * ToleranceNumber`, not the truncated percent. -/
+    The test is `diff * 100 <= larger * ToleranceNumber`, not the truncated percent. -/
 def withinLockedTolerance (schedulerBytes monitorBytes : Nat) : Bool :=
   let diff := absDiffBytes schedulerBytes monitorBytes
   let larger := Nat.max schedulerBytes monitorBytes
-  decide (diff * 100 ≤ larger * memoryCompareToleranceNumber)
+  decide (diff * 100 <= larger * memoryCompareToleranceNumber)
 
 -- Pair 2 captured readings. Absolute difference 3305472.
 -- 59760640 - 56455168 = 3305472
@@ -662,7 +665,7 @@ structure HistoricalCompare where
 /-- The fixed reader does not score an absent monitor field, an unselected
     later block, or a different worker set. A same-set selected pair is scored
     even when the bytes are outside tolerance. Tolerance stays 1. -/
-def historicalScoredWholeTree (row : HistoricalCompare) : Option (Nat × Nat) :=
+def historicalScoredWholeTree (row : HistoricalCompare) : Option (Prod Nat Nat) :=
   if row.schedulerMonitorAbsent || !row.selectedMonitorBlock ||
       !(row.sameWorkerSet == some true) then
     none
@@ -914,7 +917,7 @@ def pairByNearestTimestamp (scheduler : ResidentSample) (monitors : List Residen
   match nearestMonitor scheduler.timestampSec monitors with
   | none => none
   | some monitor =>
-    if decide (natAbsDiff scheduler.timestampSec monitor.timestampSec ≤ pairTimestampWindowSec) then
+    if decide (natAbsDiff scheduler.timestampSec monitor.timestampSec <= pairTimestampWindowSec) then
       some { scheduler := scheduler, monitor := monitor }
     else
       none
@@ -925,7 +928,7 @@ def pairByNearestTimestamp (scheduler : ResidentSample) (monitors : List Residen
     ToleranceUnit: percent of the larger of the two resident-byte readings
     A pair outside the timestamp window is not inside tolerance. Do not widen the number. -/
 def memoryPairInsideTolerance (pair : MemoryPair) : Bool :=
-  decide (natAbsDiff pair.scheduler.timestampSec pair.monitor.timestampSec ≤
+  decide (natAbsDiff pair.scheduler.timestampSec pair.monitor.timestampSec <=
       pairTimestampWindowSec) &&
     withinLockedTolerance pair.scheduler.residentBytes pair.monitor.residentBytes
 
@@ -1036,26 +1039,32 @@ def psLineIsScheduler (line : String) : Bool :=
   psExecutableIsPoolBinary line && !psLineIsLake line && !psLineIsBootstrap line &&
     !psExecutableIsBash line
 
-/-- Pinned Lean 4.35.0. A `slake-bootstrap` path is not this binary. -/
+/-- Live Lean 4.37.1 pin. A `slake-bootstrap` path is not this binary.
+    Past ps rows still quote Lean 4.35.0. Those rows stay recognized. -/
 def pinnedLeanBin : String :=
+  "/nix/store/mnbhn2vlxvhjm1lzkxilq19by1zgi9nr-lean4-4.37.1/bin/lean"
+
+/-- Lean 4.35.0 `/bin/lean` quoted by past worker rows. Not the live pin. -/
+def historicalLean4350Bin : String :=
   "/nix/store/4bfysnfphwfi7yy4rx1plkr51c2q0s92-lean4-4.35.0/bin/lean"
 
 def psArgIsCheckoutLean (word : String) : Bool :=
   String.startsWith word "/home/nixbuilder/iso/" && String.endsWith word ".lean"
 
-def psArgsHaveCheckoutLean : List String → Bool
+def psArgsHaveCheckoutLean : List String -> Bool
   | [] => false
   | word :: rest => psArgIsCheckoutLean word || psArgsHaveCheckoutLean rest
 
 /-- Pinned Lean whose arguments include a checkout `.lean` file.
     `lean --version` is not a worker. Lake is a different binary. -/
 def psLineIsPinnedLeanWorker (line : String) : Bool :=
-  psTextHas pinnedLeanBin line && !psLineIsLeanVersion line &&
+  (psTextHas pinnedLeanBin line || psTextHas historicalLean4350Bin line) &&
+    !psLineIsLeanVersion line &&
     (match psColumns line with
       | _ :: _ :: args => psArgsHaveCheckoutLean args
       | _ => false)
 
-def psPidSeen (pid : Nat) : List Nat → Bool
+def psPidSeen (pid : Nat) : List Nat -> Bool
   | [] => false
   | found :: rest => found == pid || psPidSeen pid rest
 
@@ -1100,7 +1109,7 @@ def addPsLine (acc : PsColumnSum) (line : String) : Option PsColumnSum :=
   else
     some acc
 
-def foldPsLines (acc : Option PsColumnSum) : List String → Option PsColumnSum
+def foldPsLines (acc : Option PsColumnSum) : List String -> Option PsColumnSum
   | [] => acc
   | line :: rest =>
     match acc with
@@ -1334,7 +1343,7 @@ def outsidePair5PoolPsText : String :=
     The worker argument is a checkout path under `/home/nixbuilder/iso/` ending in `.lean`. -/
 def outsidePair5PoolAndWorkerPsText : String :=
   outsidePair5PoolPsText ++
-  "201 530860 /nix/store/4bfysnfphwfi7yy4rx1plkr51c2q0s92-lean4-4.35.0/bin/lean " ++
+  "201 530860 /nix/store/mnbhn2vlxvhjm1lzkxilq19by1zgi9nr-lean4-4.37.1/bin/lean " ++
     "/home/nixbuilder/iso/src/systems/SystemsLean/SlakeCheckLogCompare.lean\n"
 
 -- Hand sum: (1200 + 16468 + 530860) * 1024 = 561692672. Lake rss 1200 is included.
@@ -1380,7 +1389,7 @@ structure CountedPsProc where
   kib : Nat
   deriving Repr, BEq, DecidableEq
 
-def countedPidSeen (pid : Nat) : List CountedPsProc → Bool
+def countedPidSeen (pid : Nat) : List CountedPsProc -> Bool
   | [] => false
   | found :: rest => found.pid == pid || countedPidSeen pid rest
 
@@ -1414,22 +1423,22 @@ def addCountedProc (acc : Option (List CountedPsProc)) (line : String) :
 def countedProcsOf (text : String) : Option (List CountedPsProc) :=
   (text.splitOn "\n").foldl addCountedProc (some [])
 
-def kibOfCountedPid (pid : Nat) : List CountedPsProc → Option Nat
+def kibOfCountedPid (pid : Nat) : List CountedPsProc -> Option Nat
   | [] => none
   | proc :: rest =>
     if proc.pid == pid then some proc.kib else kibOfCountedPid pid rest
 
-def natSeen (pid : Nat) : List Nat → Bool
+def natSeen (pid : Nat) : List Nat -> Bool
   | [] => false
   | head :: rest => head == pid || natSeen pid rest
 
-def countedPidList : List CountedPsProc → List Nat
+def countedPidList : List CountedPsProc -> List Nat
   | [] => []
   | proc :: rest => proc.pid :: countedPidList rest
 
 /-- Pids counted on either text. A pid present on only one side is kept.
     It is not omitted, and it is not inserted as 0 kibibytes on the other side. -/
-def sharedCountedPids : List CountedPsProc → List CountedPsProc → List Nat
+def sharedCountedPids : List CountedPsProc -> List CountedPsProc -> List Nat
   | [], other => countedPidList other
   | proc :: rest, other =>
     let tail := sharedCountedPids rest other
@@ -1442,7 +1451,7 @@ def sharedCountedPids : List CountedPsProc → List CountedPsProc → List Nat
     A text with no pool binary returns `none`. `/bin/lake` is added on each side that has it.
     A `lean --version` process is not added. Bash whose path contains `slake-check-pool` is not added.
     The preserved zfulltree files have more than these rows. `scoredFullTreePair` sums every real line. -/
-def pairedSameProcessBytes (schedulerPs monitorPs : String) : Option (Nat × Nat) :=
+def pairedSameProcessBytes (schedulerPs monitorPs : String) : Option (Prod Nat Nat) :=
   match capturedPsResidentBytes schedulerPs, capturedPsResidentBytes monitorPs with
   | some schedulerBytes, some monitorBytes => some (schedulerBytes, monitorBytes)
   | _, _ => none
@@ -1565,8 +1574,8 @@ def fullTree016CountedPsText : String :=
 /-- Kibibytes of every pid, rss, args line. A one-sided pid stays in that side.
     A duplicate pid is kept once. A line that is not pid and rss makes the text unreadable.
     Blank lines are skipped. This is the preserved-file sum, not the job-tree filter. -/
-def foldEveryRealPsLine (acc : Option (Nat × List Nat)) (line : String) :
-    Option (Nat × List Nat) :=
+def foldEveryRealPsLine (acc : Option (Prod Nat (List Nat))) (line : String) :
+    Option (Prod Nat (List Nat)) :=
   match acc with
   | none => none
   | some (kibSum, seen) =>
@@ -1624,10 +1633,10 @@ def everyRealPsLineBytes (text : String) : Option Nat :=
     Missing timestamps are not a pair. A wider gap is not a pair.
     The byte sums are every real pid line. Tolerance stays 1. -/
 def scoredFullTreePair (schedTs monTs : Option Nat) (schedPs monPs : String) :
-    Option (Nat × Nat) :=
+    Option (Prod Nat Nat) :=
   match schedTs, monTs, everyRealPsLineBytes schedPs, everyRealPsLineBytes monPs with
   | some a, some b, some left, some right =>
-    if decide (natAbsDiff a b ≤ pairTimestampWindowSec) then
+    if decide (natAbsDiff a b <= pairTimestampWindowSec) then
       some (left, right)
     else
       none

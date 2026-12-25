@@ -15,6 +15,7 @@ MAP_BEGIN
 00A0	 	 	no-break space
 00AD	­		soft hyphen (delete)
 00AB	«	<<	left double angle quote
+00AC	¬	not	not sign
 00BB	»	>>	right double angle quote
 00B7	·	*	middle dot
 00D7	×	x	multiplication sign

@@ -21,6 +21,9 @@
   Prop is 4 bytes. Corresponds is 11 bytes. r is 1 byte. s is 1 byte.
   A def whose name is not productCorresponds is not accepted.
   An axiom is not accepted.
+
+  UNIT_SURFACE host surface. Module: SystemsLean.ProductCorresponds
+  Not freestanding emit. extract boundary.
 -/
 
 import Lean

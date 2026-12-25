@@ -137,8 +137,22 @@ def onCode (st : DoSt) (c : Char) : DoSt :=
 def closeIdent (st : DoSt) : DoSt :=
   if st.phase == 3 then finishDo st else st
 
+/-- `rest` is a suffix of `c :: rest`, so it is shorter. -/
+private theorem cons_tail_length_lt {a} (c : a) (rest cs : List a)
+    (h : cs = c :: rest) : rest.length < cs.length :=
+  match cs, h with
+  | _, Eq.refl _ => Nat.lt_succ_self rest.length
+
+/-- Two cons cells drop two elements. -/
+private theorem cons2_tail_length_lt {a} (c d : a) (rest2 rest cs : List a)
+    (hcs : cs = c :: rest) (hrest : rest = d :: rest2) :
+    rest2.length < cs.length :=
+  match cs, hcs, rest, hrest with
+  | _, Eq.refl _, _, Eq.refl _ =>
+    Nat.lt_succ_of_lt (Nat.lt_succ_self rest2.length)
+
 def scanLine (st : Scan) (acc : List Char) (cs : List Char) : Prod Scan (List Char) :=
-  match hcs : cs with
+  match cs with
   | [] =>
     let st :=
       if st.str || st.depth != 0 then st
@@ -147,98 +161,45 @@ def scanLine (st : Scan) (acc : List Char) (cs : List Char) : Prod Scan (List Ch
   | c :: rest =>
     if st.depth != 0 then
       if c == '-' then
-        match hrest : rest with
+        match rest with
         | '/' :: rest2 =>
-          let depth := st.depth - 1
-          have : rest2.length < cs.length := by
-            simp [hcs, hrest, List.length_cons]
-            omega
-          scanLine { st with depth := depth } acc rest2
+          scanLine { st with depth := st.depth - 1 } acc rest2
         | _ =>
-          have _seen := hrest
-          have : rest.length < cs.length := by
-            cases hcs
-            simp_all [List.length_cons, List.cons.injEq] <;> omega
           scanLine st acc rest
       else if c == '/' then
-        match hrest : rest with
+        match rest with
         | '-' :: rest2 =>
-          have : rest2.length < cs.length := by
-            simp [hcs, hrest, List.length_cons]
-            omega
           scanLine { st with depth := st.depth + 1 } acc rest2
         | _ =>
-          have _seen := hrest
-          have : rest.length < cs.length := by
-            cases hcs
-            simp_all [List.length_cons, List.cons.injEq] <;> omega
           scanLine st acc rest
       else
-        have : rest.length < cs.length := by
-          rw [hcs, List.length_cons]
-          exact Nat.lt_succ_self rest.length
         scanLine st acc rest
     else if st.esc then
-      have : rest.length < cs.length := by
-        rw [hcs, List.length_cons]
-        exact Nat.lt_succ_self rest.length
       scanLine { st with esc := false } (c :: acc) rest
     else if st.str && c == '\\' then
-      have : rest.length < cs.length := by
-        rw [hcs, List.length_cons]
-        exact Nat.lt_succ_self rest.length
       scanLine { st with esc := true } (c :: acc) rest
     else if st.str && c == '"' then
-      have : rest.length < cs.length := by
-        rw [hcs, List.length_cons]
-        exact Nat.lt_succ_self rest.length
       scanLine { st with str := false } (c :: acc) rest
     else if st.str then
-      have : rest.length < cs.length := by
-        rw [hcs, List.length_cons]
-        exact Nat.lt_succ_self rest.length
       scanLine st (c :: acc) rest
     else if c == '-' then
-      let tail := rest
-      let lineComment : Bool :=
-        match rest with
-        | '-' :: _ => true
-        | _ => false
-      if lineComment then
+      match rest with
+      | '-' :: _ =>
         ({ st with doSt := closeIdent st.doSt }, acc.reverse)
-      else
-        have : tail.length < cs.length := by
-          rw [hcs, List.length_cons]
-          exact Nat.lt_succ_self tail.length
-        scanLine { st with doSt := onCode st.doSt c } (c :: acc) tail
+      | _ =>
+        scanLine { st with doSt := onCode st.doSt c } (c :: acc) rest
     else if c == '/' then
-      match hrest : rest with
+      match rest with
       | '-' :: rest2 =>
-        have : rest2.length < cs.length := by
-          simp [hcs, hrest, List.length_cons]
-          omega
         scanLine { st with depth := st.depth + 1, doSt := closeIdent st.doSt } acc rest2
       | _ =>
-        have _seen := hrest
-        have : rest.length < cs.length := by
-          cases hcs
-          simp_all [List.length_cons, List.cons.injEq] <;> omega
         scanLine { st with doSt := onCode st.doSt c } (c :: acc) rest
     else if c == '"' then
       let doSt := closeIdent st.doSt
       let doSt := { doSt with phase := 0, ident := [] }
-      have : rest.length < cs.length := by
-        rw [hcs, List.length_cons]
-        exact Nat.lt_succ_self rest.length
       scanLine { st with str := true, doSt := doSt } (c :: acc) rest
     else
-      have : rest.length < cs.length := by
-        rw [hcs, List.length_cons]
-        exact Nat.lt_succ_self rest.length
       scanLine { st with doSt := onCode st.doSt c } (c :: acc) rest
-termination_by cs.length
-decreasing_by
-  all_goals (first | (rw [hcs] at this; exact this) | exact this)
 
 structure Stripped where
   lines : List String
@@ -708,10 +669,9 @@ def takeNamedLines (want : List String) : List String -> Option (List String)
     match want with
     | [] => some (line :: rest)
     | w :: ws =>
-      let t := trimLine line
-      if t == "" then
+      if trimLine line == "" then
         takeNamedLines want rest
-      else if t == w then
+      else if trimLine line == w then
         takeNamedLines ws rest
       else
         none
@@ -894,7 +854,7 @@ def ssotGoType : Lean.Expr :=
     Lean.BinderInfo.default
 
 /-- Motive for `List.rec`. The cons premise is
-    `(head : α) -> (tail : List α) -> (tail_hs : motive tail) ->
+    `(head : alpha) -> (tail : List alpha) -> (tail_hs : motive tail) ->
     motive (head :: tail)` (`Lean/Meta/Constructions/BRecOn.lean`).
     `motive tail` is `ssotGoType`, so `tail_hs` is applied to the
     new `grab` and `acc`. `List.casesOn` does not take `tail_hs`.
@@ -1635,309 +1595,371 @@ def takeFreestandingCapableComposeReadOneSsot (ns : List Lean.Name)
 /-- `skipBlank` drops a blank prefix or returns the same list. -/
 private theorem skipBlank_length_lt :
     (src : List String) -> (skipBlank src).length < src.length + 1
-  | [] => by
-      simp only [skipBlank]
-      exact Nat.lt_succ_self _
-  | line :: src => by
-      simp only [skipBlank]
-      split
-      · rw [List.length_cons]
-        exact Nat.lt_trans (skipBlank_length_lt src)
-          (Nat.lt_succ_self (src.length + 1))
-      · exact Nat.lt_succ_self _
+  | [] => Nat.lt_succ_self 0
+  | line :: src =>
+    Bool.rec
+      (motive := fun b =>
+        (if b then skipBlank src else line :: src).length < src.length + 2)
+      (Nat.lt_succ_self (src.length + 1))
+      (Nat.lt_succ_of_lt (skipBlank_length_lt src))
+      (trimLine line == "")
 
 /-- A `some` result of `takeNamedLines` is the input or a suffix of it. -/
 private theorem takeNamedLines_length_lt :
     (want src : List String) -> (out : List String) ->
     takeNamedLines want src = some out -> out.length < src.length + 1
-  | want, [], out, h => by
-      simp only [takeNamedLines] at h
-      cases want with
-      | nil =>
-        cases h
-        exact Nat.lt_succ_self _
-      | cons _ _ =>
-        cases h
-  | [], _line :: _src, out, h => by
-      simp only [takeNamedLines] at h
-      cases h
-      exact Nat.lt_succ_self _
+  | want, [], out, h =>
+    match want with
+    | [] =>
+      match h with
+      | Eq.refl _ => Nat.lt_succ_self 0
+    | _ :: _ => nomatch h
+  | [], line :: src, out, h =>
+    match h with
+    | Eq.refl _ => Nat.lt_succ_self (line :: src).length
   | w :: ws, line :: src, out, h =>
-      if ht : trimLine line == "" then by
-        rw [List.length_cons]
-        exact Nat.lt_trans
-          (takeNamedLines_length_lt (w :: ws) src out (by
-            simp only [takeNamedLines] at h
-            rw [ite_eq_left ht] at h
-            exact h))
-          (Nat.lt_succ_self (src.length + 1))
-      else if he : trimLine line == w then by
-        rw [List.length_cons]
-        exact Nat.lt_trans
-          (takeNamedLines_length_lt ws src out (by
-            simp only [takeNamedLines] at h
-            rw [ite_eq_right ht] at h
-            rw [ite_eq_left he] at h
-            exact h))
-          (Nat.lt_succ_self (src.length + 1))
-      else by
-        simp only [takeNamedLines] at h
-        rw [ite_eq_right ht] at h
-        rw [ite_eq_right he] at h
-        cases h
+    Bool.rec
+      (motive := fun b =>
+        (if b then takeNamedLines (w :: ws) src
+         else if trimLine line == w then takeNamedLines ws src
+         else none) = some out ->
+        out.length < src.length + 2)
+      (fun h =>
+        Bool.rec
+          (motive := fun b2 =>
+            (if b2 then takeNamedLines ws src else none) = some out ->
+            out.length < src.length + 2)
+          (fun h => nomatch h)
+          (fun h => Nat.lt_succ_of_lt (takeNamedLines_length_lt ws src out h))
+          (trimLine line == w)
+          h)
+      (fun h =>
+        Nat.lt_succ_of_lt (takeNamedLines_length_lt (w :: ws) src out h))
+      (trimLine line == "")
+      h
+
+/-- Mid after a `skipBlank` cons is a proper suffix of `src`. -/
+private theorem skipBlank_cons_mid_lt
+    (src : List String) (line : String) (mid : List String)
+    (h : skipBlank src = line :: mid) :
+    mid.length < src.length :=
+  Nat.lt_of_succ_lt_succ
+    (match skipBlank src, h with
+     | _, Eq.refl _ => skipBlank_length_lt src)
 
 /-- The body tail is the list after the two written lines. -/
 private theorem takeContainsStrBody_length_lt (src out : List String)
-    (h : takeContainsStrBody src = some out) : out.length < src.length + 1 := by
-  unfold takeContainsStrBody at h
-  cases hs1 : skipBlank src with
-  | nil =>
-    rw [hs1] at h
-    dsimp only at h
-    cases h
-  | cons line mid =>
-    rw [hs1] at h
-    dsimp only at h
-    cases hIf : trimLine line != containsStrThenLine with
-    | true =>
-      rw [ite_eq_left hIf] at h
-      cases h
-    | false =>
-      rw [ite_eq_right (by intro heq; rw [hIf] at heq; cases heq)] at h
-      cases hs2 : skipBlank mid with
-      | nil =>
-        rw [hs2] at h
-        dsimp only at h
-        cases h
-      | cons line2 rest2 =>
-        rw [hs2] at h
-        dsimp only at h
-        cases hElse : trimLine line2 == containsStrElseLine with
-        | false =>
-          rw [ite_eq_right (by intro heq; rw [hElse] at heq; cases heq)] at h
-          cases h
-        | true =>
-          rw [ite_eq_left hElse] at h
-          injection h with hr
-          have hOut : rest2.length < (skipBlank mid).length := by
-            rw [hs2, List.length_cons]
-            exact Nat.lt_succ_self _
-          have hMid : mid.length < (skipBlank src).length := by
-            rw [hs1, List.length_cons]
-            exact Nat.lt_succ_self _
-          have hLt : rest2.length < src.length :=
-            Nat.lt_of_lt_of_le
-              (Nat.lt_trans
-                (Nat.lt_of_lt_of_le hOut (Nat.le_of_lt_succ (skipBlank_length_lt mid)))
-                hMid)
-              (Nat.le_of_lt_succ (skipBlank_length_lt src))
-          rw [hr] at hLt
-          exact Nat.lt_trans hLt (Nat.lt_succ_self src.length)
+    (h : takeContainsStrBody src = some out) : out.length < src.length + 1 :=
+  match hsb : skipBlank src with
+  | [] =>
+    nomatch
+      (Eq.ndrec
+        (motive := fun sb _ =>
+          (match sb with
+            | [] => none
+            | line :: mid =>
+              if trimLine line != containsStrThenLine then none
+              else
+                match skipBlank mid with
+                | [] => none
+                | line2 :: rest2 =>
+                  if trimLine line2 == containsStrElseLine then some rest2
+                  else none) =
+            some out)
+        h hsb)
+  | line :: mid =>
+    Bool.rec
+      (motive := fun b =>
+        (if b then none
+         else
+           match skipBlank mid with
+           | [] => none
+           | line2 :: rest2 =>
+             if trimLine line2 == containsStrElseLine then some rest2
+             else none) =
+          some out ->
+        out.length < src.length + 1)
+      (fun hIf =>
+        match hs2 : skipBlank mid with
+        | [] =>
+          nomatch
+            (Eq.ndrec
+              (motive := fun sb _ =>
+                (match sb with
+                  | [] => none
+                  | line2 :: rest2 =>
+                    if trimLine line2 == containsStrElseLine then some rest2
+                    else none) =
+                  some out)
+              hIf hs2)
+        | line2 :: rest2 =>
+          Bool.rec
+            (motive := fun b2 =>
+              (if b2 then some rest2 else none) = some out ->
+              out.length < src.length + 1)
+            (fun h => nomatch h)
+            (fun h =>
+              match h with
+              | Eq.refl _ =>
+                Nat.lt_succ_of_lt
+                  (Nat.lt_trans
+                    (skipBlank_cons_mid_lt mid line2 rest2 hs2)
+                    (skipBlank_cons_mid_lt src line mid hsb)))
+            (trimLine line2 == containsStrElseLine)
+            (Eq.ndrec
+              (motive := fun sb _ =>
+                (match sb with
+                  | [] => none
+                  | line2 :: rest2 =>
+                    if trimLine line2 == containsStrElseLine then some rest2
+                    else none) =
+                  some out)
+              hIf hs2))
+      (fun h => nomatch h)
+      (trimLine line != containsStrThenLine)
+      (Eq.ndrec
+        (motive := fun sb _ =>
+          (match sb with
+            | [] => none
+            | line :: mid =>
+              if trimLine line != containsStrThenLine then none
+              else
+                match skipBlank mid with
+                | [] => none
+                | line2 :: rest2 =>
+                  if trimLine line2 == containsStrElseLine then some rest2
+                  else none) =
+            some out)
+        h hsb)
+
+/-- Hit of a two-bool header take is a suffix of `rest`. -/
+private theorem containsTake_if_hit_length
+    {restLen : Nat} {d : ParsedDef} {rest2 : List String}
+    (c1 c2 : Bool) (body : Option (List String)) (parsed : ParsedDef)
+    (hbody : (out : List String) -> body = some out -> out.length < restLen)
+    (h : (if c1 then ContainsTake.miss
+          else if c2 then ContainsTake.bad
+          else match body with
+            | none => ContainsTake.bad
+            | some r => ContainsTake.hit parsed r) =
+        ContainsTake.hit d rest2) :
+    rest2.length < restLen :=
+  Bool.rec
+    (motive := fun b =>
+      (if b then ContainsTake.miss
+       else if c2 then ContainsTake.bad
+       else match body with
+         | none => ContainsTake.bad
+         | some r => ContainsTake.hit parsed r) =
+        ContainsTake.hit d rest2 ->
+      rest2.length < restLen)
+    (fun h =>
+      Bool.rec
+        (motive := fun b2 =>
+          (if b2 then ContainsTake.bad
+           else match body with
+             | none => ContainsTake.bad
+             | some r => ContainsTake.hit parsed r) =
+            ContainsTake.hit d rest2 ->
+          rest2.length < restLen)
+        (fun h =>
+          match hb : body with
+          | none =>
+            nomatch
+              (Eq.ndrec
+                (motive := fun o _ =>
+                  (match o with
+                    | none => ContainsTake.bad
+                    | some r => ContainsTake.hit parsed r) =
+                    ContainsTake.hit d rest2)
+                h hb)
+          | some out =>
+            Eq.ndrec
+              (motive := fun o _ =>
+                (match o with
+                  | none => ContainsTake.bad
+                  | some r => ContainsTake.hit parsed r) =
+                  ContainsTake.hit d rest2 ->
+                rest2.length < restLen)
+              (fun h =>
+                match h with
+                | Eq.refl _ => hbody out hb)
+              (Eq.symm hb)
+              h)
+        (fun h => nomatch h)
+        c2
+        h)
+    (fun h => nomatch h)
+    c1
+    h
 
 private theorem takeContainsStr_rest_lt
     (ns : List Lean.Name) (line : String) (rest : List String)
     (d : ParsedDef) (rest2 : List String)
     (h : takeContainsStr ns line rest = ContainsTake.hit d rest2) :
-    rest2.length < rest.length + 1 := by
-  unfold takeContainsStr at h
-  cases h1 : trimLine line != containsStrHeader with
-  | true =>
-    rw [ite_eq_left h1] at h
-    cases h
-  | false =>
-    rw [ite_eq_right (by intro heq; rw [h1] at heq; cases heq)] at h
-    cases h2 : qualify ns "containsStr" != containsStrName with
-    | true =>
-      rw [ite_eq_left h2] at h
-      cases h
-    | false =>
-      rw [ite_eq_right (by intro heq; rw [h2] at heq; cases heq)] at h
-      cases hb : takeContainsStrBody rest with
-      | none =>
-        rw [hb] at h
-        dsimp only at h
-        cases h
-      | some out =>
-        rw [hb] at h
-        dsimp only at h
-        injection h with _ hr
-        have hle := takeContainsStrBody_length_lt rest out hb
-        rw [hr] at hle
-        exact hle
+    rest2.length < rest.length + 1 :=
+  containsTake_if_hit_length
+    (trimLine line != containsStrHeader)
+    (qualify ns "containsStr" != containsStrName)
+    (takeContainsStrBody rest)
+    containsStrParsedDef
+    (fun out hb => takeContainsStrBody_length_lt rest out hb)
+    h
 
 private theorem takeSsotBlock_rest_lt
     (ns : List Lean.Name) (line : String) (rest : List String)
     (d : ParsedDef) (rest2 : List String)
     (h : takeSsotBlock ns line rest = ContainsTake.hit d rest2) :
-    rest2.length < rest.length + 1 := by
-  unfold takeSsotBlock at h
-  cases h1 : trimLine line != ssotBlockHeader with
-  | true =>
-    rw [ite_eq_left h1] at h
-    cases h
-  | false =>
-    rw [ite_eq_right (by intro heq; rw [h1] at heq; cases heq)] at h
-    cases h2 : qualify ns "ssotBlock" != ssotBlockName with
-    | true =>
-      rw [ite_eq_left h2] at h
-      cases h
-    | false =>
-      rw [ite_eq_right (by intro heq; rw [h2] at heq; cases heq)] at h
-      cases hb : takeNamedLines ssotBlockBodyLines rest with
-      | none =>
-        rw [hb] at h
-        dsimp only at h
-        cases h
-      | some out =>
-        rw [hb] at h
-        dsimp only at h
-        injection h with _ hr
-        have hle := takeNamedLines_length_lt ssotBlockBodyLines rest out hb
-        rw [hr] at hle
-        exact hle
+    rest2.length < rest.length + 1 :=
+  containsTake_if_hit_length
+    (trimLine line != ssotBlockHeader)
+    (qualify ns "ssotBlock" != ssotBlockName)
+    (takeNamedLines ssotBlockBodyLines rest)
+    ssotBlockParsedDef
+    (fun out hb => takeNamedLines_length_lt ssotBlockBodyLines rest out hb)
+    h
 
 private theorem takeRequireFile_rest_lt
     (ns : List Lean.Name) (line : String) (rest : List String)
     (d : ParsedDef) (rest2 : List String)
     (h : takeRequireFile ns line rest = ContainsTake.hit d rest2) :
-    rest2.length < rest.length + 1 := by
-  unfold takeRequireFile at h
-  cases h1 : trimLine line != requireFileHeader with
-  | true =>
-    rw [ite_eq_left h1] at h
-    cases h
-  | false =>
-    rw [ite_eq_right (by intro heq; rw [h1] at heq; cases heq)] at h
-    cases h2 : qualify ns "requireFile" != requireFileName with
-    | true =>
-      rw [ite_eq_left h2] at h
-      cases h
-    | false =>
-      rw [ite_eq_right (by intro heq; rw [h2] at heq; cases heq)] at h
-      cases hb : takeNamedLines requireFileBodyLines rest with
-      | none =>
-        rw [hb] at h
-        dsimp only at h
-        cases h
-      | some out =>
-        rw [hb] at h
-        dsimp only at h
-        injection h with _ hr
-        have hle := takeNamedLines_length_lt requireFileBodyLines rest out hb
-        rw [hr] at hle
-        exact hle
+    rest2.length < rest.length + 1 :=
+  containsTake_if_hit_length
+    (trimLine line != requireFileHeader)
+    (qualify ns "requireFile" != requireFileName)
+    (takeNamedLines requireFileBodyLines rest)
+    requireFileParsedDef
+    (fun out hb => takeNamedLines_length_lt requireFileBodyLines rest out hb)
+    h
 
 private theorem takePlanApplyBodySpecs_rest_lt
     (ns : List Lean.Name) (line : String) (rest : List String)
     (d : ParsedDef) (rest2 : List String)
     (h : takePlanApplyBodySpecs ns line rest = ContainsTake.hit d rest2) :
-    rest2.length < rest.length + 1 := by
-  unfold takePlanApplyBodySpecs at h
-  cases h1 : trimLine line != planApplyBodySpecsHeader with
-  | true =>
-    rw [ite_eq_left h1] at h
-    cases h
-  | false =>
-    rw [ite_eq_right (by intro heq; rw [h1] at heq; cases heq)] at h
-    cases h2 : qualify ns "planApplyBodySpecs" != planApplyBodySpecsName with
-    | true =>
-      rw [ite_eq_left h2] at h
-      cases h
-    | false =>
-      rw [ite_eq_right (by intro heq; rw [h2] at heq; cases heq)] at h
-      cases hb : takeNamedLines planApplyBodySpecsBodyLines rest with
-      | none =>
-        rw [hb] at h
-        dsimp only at h
-        cases h
-      | some out =>
-        rw [hb] at h
-        dsimp only at h
-        injection h with _ hr
-        have hle :=
-          takeNamedLines_length_lt planApplyBodySpecsBodyLines rest out hb
-        rw [hr] at hle
-        exact hle
+    rest2.length < rest.length + 1 :=
+  containsTake_if_hit_length
+    (trimLine line != planApplyBodySpecsHeader)
+    (qualify ns "planApplyBodySpecs" != planApplyBodySpecsName)
+    (takeNamedLines planApplyBodySpecsBodyLines rest)
+    planApplyBodySpecsParsedDef
+    (fun out hb =>
+      takeNamedLines_length_lt planApplyBodySpecsBodyLines rest out hb)
+    h
 
 private theorem takeFreestandingCapableComposeReadOneSsot_rest_lt
     (ns : List Lean.Name) (line : String) (rest : List String)
     (d : ParsedDef) (rest2 : List String)
     (h : takeFreestandingCapableComposeReadOneSsot ns line rest =
       ContainsTake.hit d rest2) :
-    rest2.length < rest.length + 1 := by
-  unfold takeFreestandingCapableComposeReadOneSsot at h
-  cases h1 : trimLine line != freestandingCapableComposeReadOneSsotHeader with
-  | true =>
-    rw [ite_eq_left h1] at h
-    cases h
-  | false =>
-    rw [ite_eq_right (by intro heq; rw [h1] at heq; cases heq)] at h
-    cases h2 : qualify ns "freestandingCapableComposeReadOneSsot" !=
-        freestandingCapableComposeReadOneSsotName with
-    | true =>
-      rw [ite_eq_left h2] at h
-      cases h
-    | false =>
-      rw [ite_eq_right (by intro heq; rw [h2] at heq; cases heq)] at h
-      cases hb : takeNamedLines freestandingCapableComposeReadOneSsotBodyLines rest with
-      | none =>
-        rw [hb] at h
-        dsimp only at h
-        cases h
-      | some out =>
-        rw [hb] at h
-        dsimp only at h
-        injection h with _ hr
-        have hle := takeNamedLines_length_lt
-          freestandingCapableComposeReadOneSsotBodyLines rest out hb
-        rw [hr] at hle
-        exact hle
+    rest2.length < rest.length + 1 :=
+  containsTake_if_hit_length
+    (trimLine line != freestandingCapableComposeReadOneSsotHeader)
+    (qualify ns "freestandingCapableComposeReadOneSsot" !=
+      freestandingCapableComposeReadOneSsotName)
+    (takeNamedLines freestandingCapableComposeReadOneSsotBodyLines rest)
+    freestandingCapableComposeReadOneSsotParsedDef
+    (fun out hb =>
+      takeNamedLines_length_lt
+        freestandingCapableComposeReadOneSsotBodyLines rest out hb)
+    h
+
+/-- Hit of a three-bool header take is a suffix of `rest`. -/
+private theorem specTake_if_hit_length
+    {restLen : Nat} {decl : Lean.Declaration} {rest2 : List String}
+    (c1 c2 c3 : Bool) (body : Option (List String)) (parsed : Lean.Declaration)
+    (hbody : (out : List String) -> body = some out -> out.length < restLen)
+    (h : (if c1 then SpecTake.miss
+          else if c2 then SpecTake.bad
+          else if c3 then SpecTake.bad
+          else match body with
+            | none => SpecTake.bad
+            | some r => SpecTake.hit parsed r) =
+        SpecTake.hit decl rest2) :
+    rest2.length < restLen :=
+  Bool.rec
+    (motive := fun b =>
+      (if b then SpecTake.miss
+       else if c2 then SpecTake.bad
+       else if c3 then SpecTake.bad
+       else match body with
+         | none => SpecTake.bad
+         | some r => SpecTake.hit parsed r) =
+        SpecTake.hit decl rest2 ->
+      rest2.length < restLen)
+    (fun h =>
+      Bool.rec
+        (motive := fun b2 =>
+          (if b2 then SpecTake.bad
+           else if c3 then SpecTake.bad
+           else match body with
+             | none => SpecTake.bad
+             | some r => SpecTake.hit parsed r) =
+            SpecTake.hit decl rest2 ->
+          rest2.length < restLen)
+        (fun h =>
+          Bool.rec
+            (motive := fun b3 =>
+              (if b3 then SpecTake.bad
+               else match body with
+                 | none => SpecTake.bad
+                 | some r => SpecTake.hit parsed r) =
+                SpecTake.hit decl rest2 ->
+              rest2.length < restLen)
+            (fun h =>
+              match hb : body with
+              | none =>
+                nomatch
+                  (Eq.ndrec
+                    (motive := fun o _ =>
+                      (match o with
+                        | none => SpecTake.bad
+                        | some r => SpecTake.hit parsed r) =
+                        SpecTake.hit decl rest2)
+                    h hb)
+              | some out =>
+                Eq.ndrec
+                  (motive := fun o _ =>
+                    (match o with
+                      | none => SpecTake.bad
+                      | some r => SpecTake.hit parsed r) =
+                      SpecTake.hit decl rest2 ->
+                    rest2.length < restLen)
+                  (fun h =>
+                    match h with
+                    | Eq.refl _ => hbody out hb)
+                  (Eq.symm hb)
+                  h)
+            (fun h => nomatch h)
+            c3
+            h)
+        (fun h => nomatch h)
+        c2
+        h)
+    (fun h => nomatch h)
+    c1
+    h
 
 private theorem takeComposeSsotSpec_rest_lt
     (ns : List Lean.Name) (line : String) (rest : List String)
     (decl : Lean.Declaration) (rest2 : List String)
     (h : takeComposeSsotSpec ns line rest = SpecTake.hit decl rest2) :
-    rest2.length < rest.length + 1 := by
-  unfold takeComposeSsotSpec at h
-  cases h1 : trimLine line != composeSsotSpecHeader with
-  | true =>
-    rw [ite_eq_left h1] at h
-    cases h
-  | false =>
-    rw [ite_eq_right (by intro heq; rw [h1] at heq; cases heq)] at h
-    cases h2 : qualify ns "ComposeSsotSpec" != composeSsotSpecName with
-    | true =>
-      rw [ite_eq_left h2] at h
-      cases h
-    | false =>
-      rw [ite_eq_right (by intro heq; rw [h2] at heq; cases heq)] at h
-      cases h3 : (!composeSsotSpecIsInduct composeSsotSpecDecl) with
-      | true =>
-        rw [ite_eq_left h3] at h
-        cases h
-      | false =>
-        rw [ite_eq_right (by intro heq; rw [h3] at heq; cases heq)] at h
-        cases hb : takeNamedLines composeSsotSpecTail rest with
-        | none =>
-          rw [hb] at h
-          dsimp only at h
-          cases h
-        | some out =>
-          rw [hb] at h
-          dsimp only at h
-          injection h with _ hr
-          have hle := takeNamedLines_length_lt composeSsotSpecTail rest out hb
-          rw [hr] at hle
-          exact hle
+    rest2.length < rest.length + 1 :=
+  specTake_if_hit_length
+    (trimLine line != composeSsotSpecHeader)
+    (qualify ns "ComposeSsotSpec" != composeSsotSpecName)
+    (!composeSsotSpecIsInduct composeSsotSpecDecl)
+    (takeNamedLines composeSsotSpecTail rest)
+    composeSsotSpecDecl
+    (fun out hb => takeNamedLines_length_lt composeSsotSpecTail rest out hb)
+    h
 
 /-- `rest2` is at most the tail, so it is shorter than `line :: rest`. -/
 private theorem rest2_length_lt
     (rest2 rest : List String) (line : String) (lines : List String)
     (hle : rest2.length < rest.length + 1)
     (hlines : lines = line :: rest) : rest2.length < lines.length :=
-  Nat.lt_of_le_of_lt (Nat.le_of_lt_succ hle) (by
-    rw [hlines, List.length_cons]
-    exact Nat.lt_succ_self rest.length)
+  Nat.lt_of_le_of_lt (Nat.le_of_lt_succ hle)
+    (cons_tail_length_lt line rest lines hlines)
 
 /-- `sawComposeSsotSpec` puts `composeSsotSpecDecl` on `declsForAdd`.
     That value is `Declaration.inductDecl`, not a `ParsedDef`, so
@@ -1949,122 +1971,91 @@ def parseGo (ns : List Lean.Name) (imports : Array Lean.Import)
     (defs : List ParsedDef) (pending : Pending)
     (sawComposeSsotSpec : Bool) (derivBlocked : Bool)
     (lines : List String) : Parsed :=
-  match hlines : lines with
-  | [] =>
-    match pending with
-    | .idle =>
-      -- derivBlocked still yields ready so composeSsotSpecDecl stays
-      -- on declsForAdd. claimSource does not accept that file:
-      -- deriving Repr is not encoded.
-      .ready imports defs.reverse (sawComposeSsotSpec || derivBlocked)
-    | .need _ _ _ => .unclaimed
-  | line :: rest =>
-    if (skipWs line.toList).isEmpty then
-      have : rest.length < lines.length := by
-        rw [hlines, List.length_cons]
-        exact Nat.lt_succ_self rest.length
-      parseGo ns imports defs pending sawComposeSsotSpec derivBlocked rest
-    else
+  let rec go (fuel : Nat) (ns : List Lean.Name) (imports : Array Lean.Import)
+      (defs : List ParsedDef) (pending : Pending)
+      (sawComposeSsotSpec : Bool) (derivBlocked : Bool)
+      (lines : List String) : Parsed :=
+    match fuel with
+    | 0 =>
       match pending with
-      | .need declName typeConst kind =>
-        match valueOf kind declName typeConst line.toList with
-        | none => .unclaimed
-        | some d =>
-          have : rest.length < lines.length := by
-            rw [hlines, List.length_cons]
-            exact Nat.lt_succ_self rest.length
-          parseGo ns imports (d :: defs) .idle sawComposeSsotSpec derivBlocked rest
       | .idle =>
-        match htake : takeContainsStr ns line rest with
-        | .hit d rest2 =>
-          have : rest2.length < lines.length :=
-            rest2_length_lt rest2 rest line lines
-              (takeContainsStr_rest_lt ns line rest d rest2 htake) hlines
-          parseGo ns imports (d :: defs) .idle sawComposeSsotSpec
-            derivBlocked rest2
-        | .bad => .unclaimed
-        | .miss =>
-          match htake : takeSsotBlock ns line rest with
-          | .hit d rest2 =>
-            have : rest2.length < lines.length :=
-              rest2_length_lt rest2 rest line lines
-                (takeSsotBlock_rest_lt ns line rest d rest2 htake) hlines
-            parseGo ns imports (d :: defs) .idle sawComposeSsotSpec
-              derivBlocked rest2
-          | .bad => .unclaimed
-          | .miss =>
-            match htake : takeRequireFile ns line rest with
+        .ready imports defs.reverse (sawComposeSsotSpec || derivBlocked)
+      | .need _ _ _ => .unclaimed
+    | fuel + 1 =>
+      match lines with
+      | [] =>
+        match pending with
+        | .idle =>
+          -- derivBlocked still yields ready so composeSsotSpecDecl stays
+          -- on declsForAdd. claimSource does not accept that file:
+          -- deriving Repr is not encoded.
+          .ready imports defs.reverse (sawComposeSsotSpec || derivBlocked)
+        | .need _ _ _ => .unclaimed
+      | line :: rest =>
+        if (skipWs line.toList).isEmpty then
+          go fuel ns imports defs pending sawComposeSsotSpec derivBlocked rest
+        else
+          match pending with
+          | .need declName typeConst kind =>
+            match valueOf kind declName typeConst line.toList with
+            | none => .unclaimed
+            | some d =>
+              go fuel ns imports (d :: defs) .idle sawComposeSsotSpec derivBlocked rest
+          | .idle =>
+            match takeContainsStr ns line rest with
             | .hit d rest2 =>
-              have : rest2.length < lines.length :=
-                rest2_length_lt rest2 rest line lines
-                  (takeRequireFile_rest_lt ns line rest d rest2 htake) hlines
-              parseGo ns imports (d :: defs) .idle sawComposeSsotSpec
+              go fuel ns imports (d :: defs) .idle sawComposeSsotSpec
                 derivBlocked rest2
             | .bad => .unclaimed
             | .miss =>
-              match htake : takePlanApplyBodySpecs ns line rest with
+              match takeSsotBlock ns line rest with
               | .hit d rest2 =>
-                have : rest2.length < lines.length :=
-                  rest2_length_lt rest2 rest line lines
-                    (takePlanApplyBodySpecs_rest_lt ns line rest d rest2 htake)
-                    hlines
-                parseGo ns imports (d :: defs) .idle sawComposeSsotSpec
+                go fuel ns imports (d :: defs) .idle sawComposeSsotSpec
                   derivBlocked rest2
               | .bad => .unclaimed
               | .miss =>
-                match htake : takeFreestandingCapableComposeReadOneSsot ns line rest with
+                match takeRequireFile ns line rest with
                 | .hit d rest2 =>
-                  have : rest2.length < lines.length :=
-                    rest2_length_lt rest2 rest line lines
-                      (takeFreestandingCapableComposeReadOneSsot_rest_lt
-                        ns line rest d rest2 htake) hlines
-                  parseGo ns imports (d :: defs) .idle sawComposeSsotSpec
+                  go fuel ns imports (d :: defs) .idle sawComposeSsotSpec
                     derivBlocked rest2
                 | .bad => .unclaimed
                 | .miss =>
-                  match htake : takeComposeSsotSpec ns line rest with
-                  | .hit decl rest2 =>
-                    have : rest2.length < lines.length :=
-                      rest2_length_lt rest2 rest line lines
-                        (takeComposeSsotSpec_rest_lt ns line rest decl rest2 htake)
-                        hlines
-                    parseGo ns imports defs .idle true true rest2
+                  match takePlanApplyBodySpecs ns line rest with
+                  | .hit d rest2 =>
+                    go fuel ns imports (d :: defs) .idle sawComposeSsotSpec
+                      derivBlocked rest2
                   | .bad => .unclaimed
                   | .miss =>
-                    match classify ns line with
-                    | .skip =>
-                      have : rest.length < lines.length := by
-                        rw [hlines, List.length_cons]
-                        exact Nat.lt_succ_self rest.length
-                      parseGo ns imports defs .idle sawComposeSsotSpec derivBlocked rest
-                    | .unclaimed => .unclaimed
-                    | .pushNs n =>
-                      have : rest.length < lines.length := by
-                        rw [hlines, List.length_cons]
-                        exact Nat.lt_succ_self rest.length
-                      parseGo (n :: ns) imports defs .idle sawComposeSsotSpec derivBlocked rest
-                    | .popTo ns2 =>
-                      have : rest.length < lines.length := by
-                        rw [hlines, List.length_cons]
-                        exact Nat.lt_succ_self rest.length
-                      parseGo ns2 imports defs .idle sawComposeSsotSpec derivBlocked rest
-                    | .imp i =>
-                      have : rest.length < lines.length := by
-                        rw [hlines, List.length_cons]
-                        exact Nat.lt_succ_self rest.length
-                      parseGo ns (imports.push i) defs .idle sawComposeSsotSpec derivBlocked rest
-                    | .got d =>
-                      have : rest.length < lines.length := by
-                        rw [hlines, List.length_cons]
-                        exact Nat.lt_succ_self rest.length
-                      parseGo ns imports (d :: defs) .idle sawComposeSsotSpec derivBlocked rest
-                    | .need declName typeConst kind =>
-                      have : rest.length < lines.length := by
-                        rw [hlines, List.length_cons]
-                        exact Nat.lt_succ_self rest.length
-                      parseGo ns imports defs (.need declName typeConst kind)
-                        sawComposeSsotSpec derivBlocked rest
-termination_by lines.length
+                    match takeFreestandingCapableComposeReadOneSsot ns line rest with
+                    | .hit d rest2 =>
+                      go fuel ns imports (d :: defs) .idle sawComposeSsotSpec
+                        derivBlocked rest2
+                    | .bad => .unclaimed
+                    | .miss =>
+                      match takeComposeSsotSpec ns line rest with
+                      | .hit _ rest2 =>
+                        go fuel ns imports defs .idle true true rest2
+                      | .bad => .unclaimed
+                      | .miss =>
+                        match classify ns line with
+                        | .skip =>
+                          go fuel ns imports defs .idle sawComposeSsotSpec derivBlocked rest
+                        | .unclaimed => .unclaimed
+                        | .pushNs n =>
+                          go fuel (n :: ns) imports defs .idle sawComposeSsotSpec
+                            derivBlocked rest
+                        | .popTo ns2 =>
+                          go fuel ns2 imports defs .idle sawComposeSsotSpec derivBlocked rest
+                        | .imp i =>
+                          go fuel ns (imports.push i) defs .idle sawComposeSsotSpec
+                            derivBlocked rest
+                        | .got d =>
+                          go fuel ns imports (d :: defs) .idle sawComposeSsotSpec
+                            derivBlocked rest
+                        | .need declName typeConst kind =>
+                          go fuel ns imports defs (.need declName typeConst kind)
+                            sawComposeSsotSpec derivBlocked rest
+  go lines.length ns imports defs pending sawComposeSsotSpec derivBlocked lines
 
 def parseLines (lines : List String) : Parsed :=
   parseGo [] #[] [] .idle false false lines
@@ -2426,7 +2417,7 @@ def capableComposePureZero : Lean.Expr :=
     (Lean.mkConst `UInt32)
     (Lean.mkApp (Lean.mkConst `UInt32.ofNat) (Lean.mkRawNatLit 0))
 
-/-- `throw (IO.userError msg)` at `IO α` is `EST.throw`.
+/-- `throw (IO.userError msg)` at `IO alpha` is `EST.throw`.
     `do` with no catch-type ascription elaborates `throw` as
     `MonadExcept.throw` (`Init/Prelude.lean`). The `IO` instance
     is `EST.throw` (`Init/System/ST.lean`). -/

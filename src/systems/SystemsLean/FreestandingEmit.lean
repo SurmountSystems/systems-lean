@@ -8,7 +8,8 @@
   SSOT load helpers + Dual SSOT require helpers live in
   SystemsLean.FreestandingEmitLoad (same namespace). Mult..Apply unit SSOT
   loaders live in SystemsLean.FreestandingEmitLoadScaffold (same namespace).
-  This module owns renderHeader / renderSource / validateProduct / emitAtRoot / main.
+  This module owns renderHeader / renderSource / validateProduct / emitAtRoot /
+  emitFromLean / main.
 
   Spec (readable):
   - DUAL-SSOT-EQUALITY: after load, each SSOT HEADER/BODY block must equal the
@@ -18,6 +19,8 @@
     FreestandingEmitLoadScaffold (Mult..Apply).
   - Templates embed Banner + Mult..Apply + Body via whole-line placeholders;
     body put_str dialect via SSOT keys after scaffolding embed.
+  - emitFromLean reads Lean closed Nat/Bool/String defs and writes C. That path
+    is not a template stamp and does not copy slake_freestanding.c.
   - Stage honesty: product residual free claimed; not PROVABLY; no product GC.
 
   Intentional non-claims:
@@ -31,7 +34,8 @@
   DUAL-SSOT-EQUALITY, dualSsotBlockEqual, requireDualSsotEqual, dualSsotEqualityLive,
   BODY_C_HEADER, BODY_C_BODY, BANNER_C_HEADER, BANNER_C_BODY,
   UNIT_TRANSLATION_V0, UNIT_DEEPEN_V1, RUNTIME-FS, product residual free,
-  UNIT_SURFACE host surface, FreestandingEmitLoad, FreestandingEmitLoadScaffold.
+  UNIT_SURFACE host surface, FreestandingEmitLoad, FreestandingEmitLoadScaffold,
+  SLAKE_FROM_LEAN_C_V0, emitFromLean, --from-lean.
   Module: SystemsLean.FreestandingEmit
   Lake exe: slake-emit-freestanding-c
   Red/green: just build; just systems-emit-wire; cc probe via check.sh
@@ -431,19 +435,6 @@ def filterArgs : List String -> List String
   | "--" :: rest => filterArgs rest
   | a :: rest => a :: filterArgs rest
 
-/-- CLI: optional repo root argument (default cwd). -/
-def main (args : List String) : IO UInt32 := do
-  let root : System.FilePath :=
-    match filterArgs args with
-    | r :: _ => System.FilePath.mk r
-    | [] => "."
-  try
-    emitAtRoot root
-    pure 0
-  catch e =>
-    IO.eprintln s!"{e}"
-    pure 1
-
 /-- True when `line` is the definition of `int name(`, not a prototype. -/
 def isShippedCDefLine (line name : String) : Bool :=
   line.startsWith ("int " ++ name ++ "(") && !line.endsWith ";"
@@ -518,110 +509,335 @@ def linesHave (lines : List String) (needle : String) : Bool :=
 
 /-- Return code of the shipped free. `guard` is the null slot (`*cell == 0`
     or `pair->left == 0` or `pair->right == 0`). The code is the fragment's
-    own `return`, not a new allocator and not English prose. -/
+    own `return`, not a new allocator and not English prose. Pair free
+    names are `..._free_left(` so they do not contain the substring
+    `free(`. Require the null-slot guard instead of a libc `free(` call. -/
 def shippedFreeReturn (frag name guard : String) : Option Int :=
   match shippedCDefLines frag name with
   | none => none
   | some lines =>
-    if linesHave lines "free(" then returnAfterGuard lines guard else none
+    if linesHave lines guard then returnAfterGuard lines guard else none
 
 def optIntText (v : Option Int) : String :=
   match v with
   | none => "none"
   | some n => toString n
 
-/- Stage-1 linear identity. Calls shipped loadLinearSsot,
-   dualSsotBlockEqual, and requireDualSsotEqual. The second
-   free is the null-slot return of slake_linear_cell_free,
-   slake_linear_pair_free_left, and slake_linear_pair_free_right
-   in the fragment those functions compared. A missing pair
-   definition is not a pass. The written fragment is that SSOT
-   block. It is not a hand-edited C file. -/
-#eval show IO Unit from do
-  let path : System.FilePath :=
-    "/home/nixbuilder/iso/src/systems/emit/host_emit_linear.ssot.txt"
-  let linear <- loadLinearSsot path
-  let headerEq := dualSsotBlockEqual linear.headerBlock
-    SystemsLean.EmitLinear.linearHeaderFragment
-  let bodyEq := dualSsotBlockEqual linear.bodyBlock
-    SystemsLean.EmitLinear.linearBodyFragment
-  IO.println <|
-    "STAGE1_EMIT name=linear_header verdict="
-    ++ (if headerEq then "ACCEPTED" else "REJECTED")
-    ++ " fn=dualSsotBlockEqual detail=LINEAR_C_HEADER"
-  IO.println <|
-    "STAGE1_EMIT name=linear_body verdict="
-    ++ (if bodyEq then "ACCEPTED" else "REJECTED")
-    ++ " fn=dualSsotBlockEqual detail=LINEAR_C_BODY"
-  let frag := linear.headerBlock ++ linear.bodyBlock
-  let hasMalloc := containsStr frag "malloc("
-  let hasFree := containsStr frag "free("
-  let cellRc :=
-    shippedFreeReturn frag "slake_linear_cell_free" "*cell == 0"
-  let leftRc :=
-    shippedFreeReturn frag "slake_linear_pair_free_left" "pair->left == 0"
-  let rightRc :=
-    shippedFreeReturn frag "slake_linear_pair_free_right" "pair->right == 0"
-  let secondRejected :=
-    cellRc == some (-1) && leftRc == some (-1) && rightRc == some (-1)
-  let secondDetail :=
-    "slake_linear_cell_free returns " ++ optIntText cellRc
-      ++ " slake_linear_pair_free_left returns " ++ optIntText leftRc
-      ++ " slake_linear_pair_free_right returns " ++ optIntText rightRc
-  let hasNoGc := containsStr frag "No garbage collector"
-  let hasGcCall :=
-    containsStr frag "GC_malloc" || containsStr frag "boehm"
-  let hasNoLean := containsStr frag "No Lean runtime"
-  let hasHosted :=
-    containsStr frag "lean_initialize"
-    || containsStr frag "lean_io_result"
-  IO.println <|
-    "STAGE1_EMIT name=explicit_allocate verdict="
-    ++ (if hasMalloc then "ACCEPTED" else "ABSENT")
-    ++ " fn=containsStr detail=malloc("
-  IO.println <|
-    "STAGE1_EMIT name=matching_free verdict="
-    ++ (if hasFree then "ACCEPTED" else "ABSENT")
-    ++ " fn=containsStr detail=free("
-  IO.println <|
-    "STAGE1_EMIT name=second_free_rejected verdict="
-    ++ (if secondRejected then "REJECTED" else "FAIL")
-    ++ " fn=slake_linear_cell_free detail="
-    ++ secondDetail
-  IO.println <|
-    "STAGE1_EMIT name=no_garbage_collector verdict="
-    ++ (if hasNoGc && !hasGcCall then "ACCEPTED" else "FAIL")
-    ++ " fn=containsStr detail=No garbage collector gc_call="
-    ++ toString hasGcCall
-  IO.println <|
-    "STAGE1_EMIT name=no_hosted_runtime verdict="
-    ++ (if hasNoLean && !hasHosted then "ACCEPTED" else "FAIL")
-    ++ " fn=containsStr detail=No Lean runtime hosted="
-    ++ toString hasHosted
-  let safePath : System.FilePath :=
-    "/home/nixbuilder/iso/src/systems/SystemsLean/SafeC.lean"
-  let safeSrc <- IO.FS.readFile safePath
-  let balFalse := containsStr safeSrc
-    "def balanceProofCarriedOut : Bool := false"
-  IO.println <|
-    "STAGE1_EMIT name=balanceProofCarriedOut verdict="
-    ++ (if balFalse then "false" else "ABSENT")
-    ++ " fn=containsStr detail=builder SafeC.lean"
-  requireDualSsotEqual "Linear HEADER" linear.headerBlock
-    SystemsLean.EmitLinear.linearHeaderFragment
-  requireDualSsotEqual "Linear BODY" linear.bodyBlock
-    SystemsLean.EmitLinear.linearBodyFragment
-  unless headerEq && bodyEq do
-    throw (IO.userError "stage1 linear identity failed")
-  let outPath : System.FilePath :=
-    "/tmp/grok-goal-82c68dcc19ba/implementer/emit.c"
-  IO.FS.writeFile outPath frag
-  IO.println <|
-    "STAGE1_EMIT name=wrote_fragment verdict=WROTE fn=IO.FS.writeFile detail="
-    ++ toString outPath
-  unless secondRejected do
-    throw (IO.userError "stage1 second free did not return -1")
-  pure ()
+/-- Lean-reads-Lean-writes-C producer. Not a template stamp. -/
+def fromLeanStageId : String := "SLAKE_FROM_LEAN_C_V0"
+
+/-- ASCII ident: letters, digits, underscore. Non-empty. -/
+def isLeanIdent (s : String) : Bool :=
+  let rec go : List Char -> Bool
+    | [] => true
+    | c :: rest => (c.isAlphanum || c == '_') && go rest
+  !s.isEmpty && go s.toList
+
+structure ClosedNatDef where
+  name : String
+  value : Nat
+
+structure ClosedBoolDef where
+  name : String
+  value : Bool
+
+structure ClosedStrDef where
+  name : String
+  value : String
+
+structure ClosedLeanDefs where
+  nats : List ClosedNatDef
+  bools : List ClosedBoolDef
+  strs : List ClosedStrDef
+
+/-- Split `def NAME : TY := RHS` on one line. NAME must be an ASCII ident. -/
+def parseDefRhs (line ty : String) : Option (Prod String String) :=
+  let pref := "def "
+  if !line.startsWith pref then
+    none
+  else
+    let rest := (String.drop line pref.length).copy
+    let mid := " : " ++ ty ++ " := "
+    match rest.splitOn mid with
+    | [name, rhs] => if isLeanIdent name then some (name, rhs) else none
+    | _ => none
+
+/-- `"lit"` with no inner quotes. -/
+def parseStringLit (rhs : String) : Option String :=
+  let t := rhs.trimAscii.copy
+  match t.splitOn "\"" with
+  | [before, inner, after] =>
+    if before == "" && after == "" then some inner else none
+  | _ => none
+
+/-- Closed Nat / Bool / String defs at column 0. Continuation defs are skipped. -/
+def collectClosedDefs (src : String) : ClosedLeanDefs :=
+  let rec go (acc : ClosedLeanDefs) : List String -> ClosedLeanDefs
+    | [] => acc
+    | line :: rest =>
+      let acc :=
+        match parseDefRhs line "Nat" with
+        | some (name, rhs) =>
+          match String.toNat? rhs.trimAscii.copy with
+          | some n =>
+            { acc with nats := acc.nats ++ [{ name := name, value := n }] }
+          | none => acc
+        | none =>
+          match parseDefRhs line "Bool" with
+          | some (name, rhs) =>
+            let t := rhs.trimAscii.copy
+            if t == "true" then
+              { acc with bools := acc.bools ++ [{ name := name, value := true }] }
+            else if t == "false" then
+              { acc with bools := acc.bools ++ [{ name := name, value := false }] }
+            else acc
+          | none =>
+            match parseDefRhs line "String" with
+            | some (name, rhs) =>
+              match parseStringLit rhs with
+              | some v =>
+                { acc with strs := acc.strs ++ [{ name := name, value := v }] }
+              | none => acc
+            | none => acc
+      go acc rest
+  go { nats := [], bools := [], strs := [] } (src.splitOn "\n")
+
+def lookupStr (xs : List ClosedStrDef) (k : String) : Option String :=
+  match xs with
+  | [] => none
+  | x :: rest => if x.name == k then some x.value else lookupStr rest k
+
+def renderNatFn (d : ClosedNatDef) : String :=
+  "unsigned slake_from_lean_" ++ d.name ++ "(void)\n" ++
+    "{\n" ++
+    "  return " ++ toString d.value ++ "u;\n" ++
+    "}\n\n"
+
+def renderBoolFn (d : ClosedBoolDef) : String :=
+  "int slake_from_lean_" ++ d.name ++ "(void)\n" ++
+    "{\n" ++
+    "  return " ++ (if d.value then "1" else "0") ++ ";\n" ++
+    "}\n\n"
+
+def renderNatFns : List ClosedNatDef -> String
+  | [] => ""
+  | d :: rest => renderNatFn d ++ renderNatFns rest
+
+def renderBoolFns : List ClosedBoolDef -> String
+  | [] => ""
+  | d :: rest => renderBoolFn d ++ renderBoolFns rest
+
+/-- Bump allocate and matching free. Second free of a null slot returns -1. -/
+def renderBumpRuntime (allocName freeName : String) : String :=
+  "static unsigned char slake_from_lean_arena[4096];\n" ++
+    "static unsigned slake_from_lean_used;\n\n" ++
+    "unsigned char *" ++ allocName ++ "(unsigned n)\n" ++
+    "{\n" ++
+    "  unsigned need;\n" ++
+    "  unsigned char *p;\n" ++
+    "  need = n;\n" ++
+    "  if (need == 0) {\n" ++
+    "    need = 1;\n" ++
+    "  }\n" ++
+    "  if (slake_from_lean_used + need > 4096) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  p = slake_from_lean_arena + slake_from_lean_used;\n" ++
+    "  slake_from_lean_used = slake_from_lean_used + need;\n" ++
+    "  return p;\n" ++
+    "}\n\n" ++
+    "int " ++ freeName ++ "(unsigned char **cell)\n" ++
+    "{\n" ++
+    "  if (cell == 0) {\n" ++
+    "    return -1;\n" ++
+    "  }\n" ++
+    "  if (*cell == 0) {\n" ++
+    "    return -1;\n" ++
+    "  }\n" ++
+    "  *cell = 0;\n" ++
+    "  return 0;\n" ++
+    "}\n\n"
+
+def renderPairRuntime (allocName cellAlloc freeLeft freeRight : String) : String :=
+  "struct slake_from_lean_pair {\n" ++
+    "  unsigned char *left;\n" ++
+    "  unsigned char *right;\n" ++
+    "};\n\n" ++
+    "static struct slake_from_lean_pair slake_from_lean_pair_slot;\n" ++
+    "static int slake_from_lean_pair_live;\n\n" ++
+    "struct slake_from_lean_pair *" ++ allocName ++ "(unsigned n)\n" ++
+    "{\n" ++
+    "  unsigned char *a;\n" ++
+    "  unsigned char *b;\n" ++
+    "  if (slake_from_lean_pair_live != 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  a = " ++ cellAlloc ++ "(n);\n" ++
+    "  b = " ++ cellAlloc ++ "(n);\n" ++
+    "  if (a == 0 || b == 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  slake_from_lean_pair_slot.left = a;\n" ++
+    "  slake_from_lean_pair_slot.right = b;\n" ++
+    "  slake_from_lean_pair_live = 1;\n" ++
+    "  return &slake_from_lean_pair_slot;\n" ++
+    "}\n\n" ++
+    "int " ++ freeLeft ++ "(struct slake_from_lean_pair *pair)\n" ++
+    "{\n" ++
+    "  if (pair == 0) {\n" ++
+    "    return -1;\n" ++
+    "  }\n" ++
+    "  if (pair->left == 0) {\n" ++
+    "    return -1;\n" ++
+    "  }\n" ++
+    "  pair->left = 0;\n" ++
+    "  return 0;\n" ++
+    "}\n\n" ++
+    "int " ++ freeRight ++ "(struct slake_from_lean_pair *pair)\n" ++
+    "{\n" ++
+    "  if (pair == 0) {\n" ++
+    "    return -1;\n" ++
+    "  }\n" ++
+    "  if (pair->right == 0) {\n" ++
+    "    return -1;\n" ++
+    "  }\n" ++
+    "  pair->right = 0;\n" ++
+    "  return 0;\n" ++
+    "}\n\n"
+
+def renderFromLean (leanPath : String) (defs : ClosedLeanDefs)
+    (cellAlloc cellFree pairAlloc pairFreeL pairFreeR : String) : String :=
+  "/* SPDX-License-Identifier: Unlicense */\n" ++
+    "/* SLAKE_FROM_LEAN_C_V0 -- Lean 4.37.1 producer output. */\n" ++
+    "/* UNIT_SURFACE. RUNTIME-FS. no product garbage collector. */\n" ++
+    "/* not Lean managed runtime. not residual free claimed. not PROVABLY. */\n" ++
+    "/* Spec 0002 Clause 4.2 items 2, 4, 5. Not a template stamp. */\n" ++
+    "/* source: " ++ leanPath ++ " */\n\n" ++
+    renderBumpRuntime cellAlloc cellFree ++
+    renderPairRuntime pairAlloc cellAlloc pairFreeL pairFreeR ++
+    renderNatFns defs.nats ++
+    renderBoolFns defs.bools
+
+/-- Tokens that fail the residual-free scan of producer C.
+    Spec 0002 Clause 4.2 items 2, 4, 5: no pthread, stdio, lean_dec, or GC. -/
+def residualForbidden : List String :=
+  ["pthread_create", "pthread_join", "#include <stdio.h>", "#include <pthread.h>",
+    "lean_dec(", "GC", "GC_malloc", "GC_gcollect", "GC_INIT", "GC_init", "boehm",
+    "lean_object", "lean_inc", "lean_initialize", "#include <stdlib.h>",
+    "#include <string.h>", "#include <lean", "libleanrt"]
+
+def firstForbidden (src : String) : List String -> Option String
+  | [] => none
+  | n :: rest => if containsStr src n then some n else firstForbidden src rest
+
+def requireCIdent (label : String) (opt : Option String) (fallback : String)
+    : IO String := do
+  match opt with
+  | none => pure fallback
+  | some s =>
+    unless isLeanIdent s do
+      red s!"{label} is not a C ident: {s}"
+      throw (IO.userError s!"{fromLeanStageId}: bad ident {label}")
+    pure s
+
+/-- Read Lean, generate residual-free C, write `outPath`. Not slake_freestanding.c. -/
+def emitFromLean (root leanPath outPath : System.FilePath) : IO Unit := do
+  requireFile leanPath "Lean source for from-lean producer"
+  let src <- IO.FS.readFile leanPath
+  let defs := collectClosedDefs src
+  if defs.nats.isEmpty && defs.bools.isEmpty then
+    red s!"no closed Nat/Bool defs in {leanPath}"
+    throw (IO.userError s!"{fromLeanStageId}: empty closed subset")
+  let cellAlloc <-
+    requireCIdent "freestandingAllocName"
+      (lookupStr defs.strs "freestandingAllocName") "slake_from_lean_alloc"
+  let cellFree <-
+    requireCIdent "freestandingFreeName"
+      (lookupStr defs.strs "freestandingFreeName") "slake_from_lean_free"
+  let pairAlloc <-
+    requireCIdent "freestandingPairAllocName"
+      (lookupStr defs.strs "freestandingPairAllocName") "slake_from_lean_pair_alloc"
+  let pairFreeL <-
+    requireCIdent "freestandingPairFreeLeftName"
+      (lookupStr defs.strs "freestandingPairFreeLeftName")
+      "slake_from_lean_pair_free_left"
+  let pairFreeR <-
+    requireCIdent "freestandingPairFreeRightName"
+      (lookupStr defs.strs "freestandingPairFreeRightName")
+      "slake_from_lean_pair_free_right"
+  let c :=
+    renderFromLean (toString leanPath) defs cellAlloc cellFree pairAlloc
+      pairFreeL pairFreeR
+  match firstForbidden c residualForbidden with
+  | some tok =>
+    red s!"producer C contains residual token {tok}"
+    throw (IO.userError s!"{fromLeanStageId}: residual {tok}")
+  | none => pure ()
+  IO.FS.createDirAll (root / "src" / "systems" / "emit")
+  IO.FS.writeFile outPath c
+  let written <- IO.FS.readFile outPath
+  match firstForbidden written residualForbidden with
+  | some tok =>
+    red s!"written C contains residual token {tok}"
+    throw (IO.userError s!"{fromLeanStageId}: written residual {tok}")
+  | none => pure ()
+  let cellRc := shippedFreeReturn written cellFree "*cell == 0"
+  let leftRc := shippedFreeReturn written pairFreeL "pair->left == 0"
+  let rightRc := shippedFreeReturn written pairFreeR "pair->right == 0"
+  unless cellRc == some (-1) && leftRc == some (-1) && rightRc == some (-1) do
+    red s!"second free not -1 cell={optIntText cellRc}"
+    red s!"  left={optIntText leftRc} right={optIntText rightRc}"
+    throw (IO.userError s!"{fromLeanStageId}: second free")
+  IO.println s!"GREEN {fromLeanStageId}: read {leanPath} wrote {outPath}"
+  IO.println s!"  closed nats={defs.nats.length} bools={defs.bools.length}"
+  IO.println "  residual scan: no pthread_create pthread_join stdio pthread lean_dec GC"
+
+structure EmitCli where
+  root : System.FilePath
+  fromLean : Option System.FilePath
+  outPath : Option System.FilePath
+
+/-- `--from-lean PATH` and `--out PATH`; first positional is repo root. -/
+def parseEmitCli (args : List String) : IO EmitCli := do
+  let rec go (root : System.FilePath) (fromLean outPath : Option System.FilePath)
+      : List String -> IO EmitCli
+    | [] => pure { root := root, fromLean := fromLean, outPath := outPath }
+    | "--from-lean" :: [] => do
+      red "--from-lean missing PATH"
+      throw (IO.userError s!"{fromLeanStageId}: --from-lean")
+    | "--out" :: [] => do
+      red "--out missing PATH"
+      throw (IO.userError s!"{fromLeanStageId}: --out")
+    | "--from-lean" :: p :: rest =>
+      go root (some (System.FilePath.mk p)) outPath rest
+    | "--out" :: p :: rest =>
+      go root fromLean (some (System.FilePath.mk p)) rest
+    | a :: rest => do
+      if a.startsWith "--" then
+        red s!"unknown flag {a}"
+        throw (IO.userError s!"{fromLeanStageId}: unknown flag {a}")
+      else
+        go (System.FilePath.mk a) fromLean outPath rest
+  go "." none none args
+
+/-- CLI: `--from-lean` reads Lean and writes C; else stamp templates at root. -/
+def main (args : List String) : IO UInt32 := do
+  try
+    let cli <- parseEmitCli (filterArgs args)
+    match cli.fromLean with
+    | some leanPath =>
+      let out :=
+        match cli.outPath with
+        | some p => p
+        | none =>
+          cli.root / "src" / "systems" / "emit" / "slake_from_lean.c"
+      emitFromLean cli.root leanPath out
+    | none =>
+      emitAtRoot cli.root
+    pure 0
+  catch e =>
+    IO.eprintln s!"{e}"
+    pure 1
 
 end SystemsLean.FreestandingEmit
 

@@ -23,6 +23,9 @@
   proof and does not call the String grade.
 
   SPDX: Unlicense
+
+  UNIT_SURFACE host surface. Module: SystemsLean.MissionUseful
+  Not freestanding emit. EDGE-PROP.
 -/
 
 namespace SystemsLean.MissionUseful

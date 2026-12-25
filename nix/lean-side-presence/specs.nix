@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Unlicense
-# Data only: Lean-side dual required paths, honesty tokens, Lean 4.35.0
+# Data only: Lean-side dual required paths, honesty tokens, Lean 4.37.1
 # toolchain pin, and banned jargon under examples/*.lean. Imported by
 # ./default.nix. Former static mill lived in src/lean4/check.sh
 # (Wave A pure Nix port).
@@ -117,18 +117,18 @@
         "AffineOwn"
       ];
     }
-    # Fail-closed Lean 4 pin. Missing or wrong leanprover/lean4:v4.35.0
+    # Fail-closed Lean 4 pin. Missing or wrong leanprover/lean4:v4.37.1
     # in either toolchain file fails just lean-side.
     {
       rel = "src/lean4/lean-toolchain";
       all = [
-        "leanprover/lean4:v4.35.0"
+        "leanprover/lean4:v4.37.1"
       ];
     }
     {
       rel = "src/systems/lean-toolchain";
       all = [
-        "leanprover/lean4:v4.35.0"
+        "leanprover/lean4:v4.37.1"
       ];
     }
   ];

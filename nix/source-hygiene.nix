@@ -13,6 +13,9 @@ let
   # Unicode allowed here; trailing whitespace still forbidden.
   allowlist = {
     "README.md" = true;
+    # Historical kernel quotes; they stay unchanged.
+    "nix/mathlib-kernel-obligations.nix" = true;
+    "nix/mathlib-kernel-obligations-files.nix" = true;
     "doc/vocabulary.md" = true;
     "doc/ascii-symbol-map.md" = true;
   };
@@ -30,12 +33,19 @@ let
     # Host ELF dest (Nix readFile cannot load binaries as strings).
     || name == "slake-produced-elf"
     || name == "slake-host-tool-elf"
+    # Agent/builder scratch (not product source).
+    || name == "scratch"
     || lib.hasPrefix "result" name;
 
+  # .pyc, .ttc, .olean, and .ilean are binary. Nix readFile cannot load them.
+  # .log is agent/builder scratch, not product source.
   skipFile =
     name:
     lib.hasSuffix ".pyc" name
     || lib.hasSuffix ".ttc" name
+    || lib.hasSuffix ".olean" name
+    || lib.hasSuffix ".ilean" name
+    || lib.hasSuffix ".log" name
     || name == "flake.lock";
 
   # tab, LF, CR, space..tilde

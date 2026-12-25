@@ -153,6 +153,99 @@
         root = novelSource;
       };
 
+      # Catalog of SystemsLean/SlakeTypecheck*.lean. Copy-paste
+      # just/slake-typecheck-closed-*.just mills are retired. Presence
+      # only: this check does not run lean. Occupancy 49.
+      slakeTypecheckClosed =
+        let
+          leanRel = "src/systems/SystemsLean";
+          justRel = "just";
+          leanDir = novelSource + "/${leanRel}";
+          justDir = novelSource + "/${justRel}";
+          leanEnts = if builtins.pathExists leanDir then builtins.readDir leanDir else { };
+          justEnts = if builtins.pathExists justDir then builtins.readDir justDir else { };
+          drivers = lib.sort builtins.lessThan (
+            lib.filter (n: lib.hasPrefix "SlakeTypecheck" n && lib.hasSuffix ".lean" n) (
+              builtins.attrNames leanEnts
+            )
+          );
+          leftoverJust = lib.sort builtins.lessThan (
+            lib.filter (n: lib.hasPrefix "slake-typecheck-closed" n && lib.hasSuffix ".just" n) (
+              builtins.attrNames justEnts
+            )
+          );
+          driverCount = builtins.length drivers;
+          leftoverJustCount = builtins.length leftoverJust;
+          missingLeanDir = if builtins.pathExists leanDir then [ ] else [ "missing directory: ${leanRel}" ];
+          leftoverViolations =
+            if leftoverJustCount == 0 then
+              [ ]
+            else
+              [
+                "${justRel}: leftover slake-typecheck-closed*.just count ${toString leftoverJustCount} (retired; catalog is ${leanRel}/SlakeTypecheck*.lean)"
+              ];
+          driverViolations =
+            if driverCount == 0 then
+              [ "no ${leanRel}/SlakeTypecheck*.lean drivers" ]
+            else
+              [ ];
+          violations = missingLeanDir ++ leftoverViolations ++ driverViolations;
+          ok = violations == [ ];
+          summary =
+            if ok then
+              "slake-typecheck-closed OK (drivers=${toString driverCount}; leftover just=0; not lean --run; occupancy 49)"
+            else
+              "slake-typecheck-closed FAILED:\n" + lib.concatStringsSep "\n" violations;
+        in
+        {
+          inherit
+            ok
+            violations
+            summary
+            driverCount
+            leftoverJustCount
+            ;
+        };
+
+      # Mill 44 closed import chain for ProductWireWriteToolMain.
+      productWireWriteMods = [
+        "Mult"
+        "Types"
+        "Erasure"
+        "Extract"
+        "IrProgram"
+        "IrGraph"
+        "HostCompose"
+        "EmitBannerScaffold"
+        "EmitBanner"
+        "EmitMultScaffold"
+        "EmitMult"
+        "EmitLinearScaffold"
+        "EmitLinear"
+        "EmitErasureScaffold"
+        "EmitErasure"
+        "EmitExtractScaffold"
+        "EmitExtract"
+        "EmitTypesScaffold"
+        "EmitTypes"
+        "EmitProgramScaffold"
+        "EmitProgram"
+        "EmitGraphScaffold"
+        "EmitGraph"
+        "EmitComposeScaffold"
+        "EmitCompose"
+        "EmitPlanScaffold"
+        "EmitPlan"
+        "EmitApplyScaffold"
+        "EmitApply"
+        "EmitBodyScaffold"
+        "EmitBody"
+        "CapableWriteHcLoad"
+        "CapableWriteHc"
+        "InstallOut"
+        "ProductWireWriteTool"
+      ];
+
       # Pure check: throw at eval time with violation list, or a tiny text drv.
       mkSourceHygieneCheck =
         pkgs:
@@ -322,6 +415,13 @@
         else
           throw hostResidualShrink.summary;
 
+      mkSlakeTypecheckClosedCheck =
+        pkgs:
+        if slakeTypecheckClosed.ok then
+          pkgs.writeText "slake-typecheck-closed-ok" slakeTypecheckClosed.summary
+        else
+          throw slakeTypecheckClosed.summary;
+
       mkProgressReport =
         pkgs:
         pkgs.writeText "PROGRESS.md" progressAt.report;
@@ -355,6 +455,7 @@
         lakeRetireInventory = import ./nix/lake-retire-inventory.nix;
         multSubsetFreestandingDeepen = import ./nix/mult-subset-freestanding-deepen.nix;
         hostResidualShrink = import ./nix/host-residual-shrink.nix;
+        inherit slakeTypecheckClosed;
       };
 
       # Live pure-Nix meter text (system-independent). `just progress` redirects these.
@@ -388,6 +489,7 @@
           lake-retire-inventory = mkLakeRetireInventoryCheck pkgs;
           mult-subset-freestanding-deepen = mkMultSubsetFreestandingDeepenCheck pkgs;
           host-residual-shrink = mkHostResidualShrinkCheck pkgs;
+          slake-typecheck-closed = mkSlakeTypecheckClosedCheck pkgs;
         }
       );
 
@@ -403,6 +505,27 @@
             inherit lib pkgs system;
             driver = ./src/systems/SystemsLean/PackageTypecheck.lean;
           };
+          # Nix-built Lean 4.37.1 writer (M4 Name B). Does not stamp
+          # templates. Does not treat a local .lake/build/bin ELF as the
+          # product. nix run .#product-wire-write -- <repo-root>
+          product-wire-write = import ./nix/slake-bootstrap.nix {
+            inherit lib pkgs system;
+            pname = "product-wire-write";
+            wrapBin = true;
+            driver = ./src/systems/SystemsLean/ProductWireWriteToolMain.lean;
+            compiledMods = productWireWriteMods;
+          };
+        }
+      );
+
+      apps = forEachSystem (
+        { system, ... }:
+        lib.optionalAttrs (system == "x86_64-linux") {
+          product-wire-write = {
+            type = "app";
+            program = "${self.packages.${system}.product-wire-write}/bin/product-wire-write";
+          };
+          default = self.apps.${system}.product-wire-write;
         }
       );
 
@@ -419,7 +542,7 @@
               # Search: agents and humans use `rg` (ripgrep), not ad-hoc grep mills.
               pkgs.ripgrep
               # Lean/Lake: elan manages the offline pin in src/systems/lean-toolchain
-              # and src/lean4/lean-toolchain (leanprover/lean4:v4.35.0). Do not put
+              # and src/lean4/lean-toolchain (leanprover/lean4:v4.37.1). Do not put
               # pkgs.lean4 here -- nixpkgs lean4 lags the pin and would mismatch.
               # Install once: elan toolchain install "$(tr -d '[:space:]' < src/systems/lean-toolchain)"
               # Workspace checks skip Lake when the pin is not installed (no network).

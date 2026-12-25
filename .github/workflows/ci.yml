@@ -25,7 +25,7 @@ jobs:
           # Action defaults enable flakes + nix-command.
 
       # just build is fail-closed without lake. Flake devShell provides nixpkgs elan
-      # (lake/lean shims). Pin is leanprover/lean4:v4.32.0 from lean-toolchain files.
+      # (lake/lean shims). Pin is leanprover/lean4:v4.37.1 from lean-toolchain files.
       - name: Cache elan toolchains
         uses: actions/cache@v4
         with:

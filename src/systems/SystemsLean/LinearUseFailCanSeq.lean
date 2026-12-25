@@ -290,7 +290,8 @@ theorem canSeq_keep_keep_false_symm {k m : Nat}
 theorem canSeq_keep_keep_comm {k m : Nat} :
     canSeq (keep : LinearStep k k) (keep : LinearStep m m) =
     canSeq (keep : LinearStep m m) (keep : LinearStep k k) :=
-  Bool.eq_iff_iff.mpr ⟨canSeq_keep_keep_true_symm, canSeq_keep_keep_true_symm⟩
+  Bool.eq_iff_iff.mpr
+    (Iff.intro canSeq_keep_keep_true_symm canSeq_keep_keep_true_symm)
 
 /-- keep remaining k then keep remaining n sequences if keep k sequences
     with keep m and keep m sequences with keep n. Dual of
@@ -401,7 +402,8 @@ theorem canSeq_keep_keep_congr {k m n : Nat}
     (hkm : canSeq (keep : LinearStep k k) (keep : LinearStep m m) = true) :
     canSeq (keep : LinearStep k k) (keep : LinearStep n n) =
       canSeq (keep : LinearStep m m) (keep : LinearStep n n) :=
-  Bool.eq_iff_iff.mpr ⟨canSeq_keep_keep_cancel hkm, canSeq_keep_keep_trans hkm⟩
+  Bool.eq_iff_iff.mpr
+    (Iff.intro (canSeq_keep_keep_cancel hkm) (canSeq_keep_keep_trans hkm))
 
 /-- keep remaining k then keep remaining m has the same canSeq as keep k
     then keep n if keep m sequences with keep n (Bool). Dual of
@@ -414,8 +416,9 @@ theorem canSeq_keep_keep_rcongr {k m n : Nat}
     canSeq (keep : LinearStep k k) (keep : LinearStep m m) =
       canSeq (keep : LinearStep k k) (keep : LinearStep n n) :=
   Bool.eq_iff_iff.mpr
-    ⟨fun hkm => canSeq_keep_keep_trans hkm hmn,
-     fun hkn => canSeq_keep_keep_rcancel hkn hmn⟩
+    (Iff.intro
+      (fun hkm => canSeq_keep_keep_trans hkm hmn)
+      (fun hkn => canSeq_keep_keep_rcancel hkn hmn))
 
 /-- keep remaining k then keep remaining m has the same canSeq as keep k'
     then keep m' if keep k sequences with keep k' and keep m sequences

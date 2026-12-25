@@ -28,7 +28,19 @@ lib.cleanSourceWith {
     # Idris 2 elaborator writes examples/build/*.ttc next to duals (not product).
     && !(lib.hasPrefix "src/idris2/examples/build/" rel)
     && !(lib.hasInfix "/src/idris2/examples/build/" rel)
+    # Top-level build/ is compiler output, not a flake input.
+    && !(lib.hasPrefix "build/" rel)
+    && rel != "build"
+    # Bootstrap walk output. Tracked out/freestanding-c and out/llvm-ir stay.
+    && !(lib.hasPrefix "out/bootstrap-walk/" rel)
+    && !(lib.hasInfix "/out/bootstrap-walk/" rel)
+    && rel != "out/bootstrap-walk"
     && !(lib.hasSuffix ".ttc" rel)
+    # Lean .olean and .ilean are binary (Nix readFile cannot load them).
+    && !(lib.hasSuffix ".olean" rel)
+    && !(lib.hasSuffix ".ilean" rel)
+    # Agent/builder scratch logs (not product source).
+    && !(lib.hasSuffix ".log" rel)
     && !(lib.hasPrefix "result" base)
     && !(lib.hasSuffix ".pyc" rel)
     && !(lib.hasInfix "__pycache__" rel);

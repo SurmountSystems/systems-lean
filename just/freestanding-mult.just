@@ -180,7 +180,8 @@ mult-subset-freestanding-write:
 # sources from Lean (Path A C-print retired). Measured path prefer order:
 #   1) prebuilt CapableRegenerate without lake, only if compiled
 #      linearHeaderFragment is not behind living source (must contain
-#      slake_linear_cell_alloc). A newer-than-source-stale ELF must not win.
+#      slake_linear_cell_alloc and ELF mtime not older than dual-eq SSOT/Lean).
+#      A source-stale ELF must not win.
 #   2) prebuilt slake-product-wire-fs-write-tool without lake, same fragment gate
 #   3) lake-free regenerate (Name A / WRITE-HC B28) when a prebuilt exists but
 #      its compiled fragment is behind living LINEAR_C_HEADER
@@ -291,12 +292,14 @@ product-wire-freestanding-write:
       exit 1
     fi
     echo "  source dual-eq: HOST-EMIT-LINEAR HEADER SSOT + Lean fragment both name slake_linear_cell_alloc"
+    # shellcheck source=just/prebuilt-writer-fresh.sh
+    source "{{justfile_directory()}}/just/prebuilt-writer-fresh.sh"
     regen_current=0
     tool_current=0
-    if [[ -x "$lake_regen_bin" ]] && grep -aF -q 'slake_linear_cell_alloc' "$lake_regen_bin"; then
+    if prebuilt_writer_is_current "$lake_regen_bin" "$root"; then
       regen_current=1
     fi
-    if [[ -x "$tool_write_bin" ]] && grep -aF -q 'slake_linear_cell_alloc' "$tool_write_bin"; then
+    if prebuilt_writer_is_current "$tool_write_bin" "$root"; then
       tool_current=1
     fi
     if [[ "$regen_current" -eq 1 ]]; then
@@ -306,7 +309,7 @@ product-wire-freestanding-write:
       echo "  hot path: prebuilt ProductWireWriteTool (no lake invoke; Lean-native WRITE+INSTALL; fragment current)"
       "$tool_write_bin" "$root"
     elif [[ -x "$lake_regen_bin" ]] || [[ -x "$tool_write_bin" ]]; then
-      echo "  skip: prebuilt writer ELF compiled linearHeaderFragment behind living source (no slake_linear_cell_alloc)"
+      echo "  skip: prebuilt writer ELF compiled linearHeaderFragment behind living source (string or mtime)"
       echo "  hot path: freestanding-capable-write-hc-lake-free + freestanding-capable-regenerate-without-lake (source-backed; no lake)"
       just freestanding-capable-write-hc-lake-free
       just freestanding-capable-regenerate-without-lake

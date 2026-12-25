@@ -1,15 +1,18 @@
 # SPDX-License-Identifier: Unlicense
-# Upstream Lean 4.35.0, built by Nix so the interpreter is in the store.
+# Upstream Lean 4.37.1, built by Nix so the interpreter is in the store.
 # The sandbox stays on. Do not set a no-chroot attribute on these
 # derivations, and do not fetch the linux release tarball.
 # This binary is the bootstrap. It does not mean Slake compiles Slake.
 # Do not claim slakeOwnsPackageTypecheck.
 #
-# The compiler source is leanprover/lean4 tag v4.35.0, the same pin as
+# The compiler source is leanprover/lean4 tag v4.37.1, the same pin as
 # src/systems/lean-toolchain. It is not the nixpkgs lean 4.30.0 package.
 # GMP 6.3.0, OpenSSL 3, and LibUV come from nixpkgs. USE_MIMALLOC is off
-# so CMake does not clone mimalloc. Cadical 2.1.3 and leantar 0.1.20 are
-# on PATH so CMake does not clone or download them either.
+# so CMake does not clone mimalloc. leantar 0.1.20 is on PATH so CMake
+# does not download it. Root CMakeLists.txt still clones cadical unless
+# CADICAL, CADICAL_LIB, and CADICAL_INCLUDE_DIR are all set. nixpkgs
+# cadical 2.1.3 is the wrong tag and does not set CADICAL_LIB. postPatch
+# copies fetched tag rel-3.0.1 instead of that clone.
 # There is no LEAN4LEAN or USE_LEAN4LEAN option. EXCLUDE_FROM_ALL does
 # not skip the configure-time git check. lean4lean tag lean4-bundle-4.35
 # is fetched, and postPatch copies that tree only if the target is built.
@@ -42,11 +45,15 @@
   pkgs,
   system,
   driver,
+  pname ? "slake-bootstrap",
+  wrapBin ? false,
+  compiledMods ? null,
 }:
 let
-  # Lean 4.34.1 vendors cadical rel-2.1.2. This nixpkgs has a hash for
-  # 2.1.3, not 2.1.2. Checks are off so a flaky cadical test cannot fail
-  # the bootstrap.
+  # nixpkgs cadical 2.1.3 is the wrong tag for Lean 4.37.1 (rel-3.0.1).
+  # It stays on PATH. It does not set CADICAL_LIB, so configure still
+  # enters the ExternalProject. The fetched tree is cadicalSrc.
+  # Checks are off so a flaky cadical test cannot fail the bootstrap.
   cadical213 = (pkgs.cadical.override { version = "2.1.3"; }).overrideAttrs (_old: {
     doCheck = false;
   });
@@ -82,28 +89,40 @@ let
     hash = "sha256-VTxvXgJrHeY4ZFRHuyCVFS+iMhTIgTn2h9CWK3BuA9k=";
   };
 
+  # Root CMakeLists.txt ExternalProject, tag rel-3.0.1. Nested stage
+  # cmake does not receive a CADICAL_LIB flag, so postPatch writes this
+  # store path into the root list only. make builds it from that tree.
+  cadicalSrc = pkgs.fetchFromGitHub {
+    owner = "arminbiere";
+    repo = "cadical";
+    tag = "rel-3.0.1";
+    hash = "sha256-oHebG9VBtEnxmBpfP6A/f/UNIx2AXbLPs0NHPoNlZfY=";
+  };
+
   # The CMake setup hook treats a missing parallel flag as on, and then
   # make would add -j. Clear that after configure so this stays one job.
   lean = pkgs.stdenv.mkDerivation {
     pname = "lean4";
-    version = "4.35.0";
+    version = "4.37.1";
 
     src = pkgs.fetchFromGitHub {
       owner = "leanprover";
       repo = "lean4";
-      tag = "v4.35.0";
-      hash = "sha256-WjyIRo2BvfnNq13r+YSnTc6VaYupKJIsgfQhFBMa0aU=";
+      tag = "v4.37.1";
+      hash = "sha256-hQrGbXoGd6/j2taKTGeY3XQ+clK5YFHYPHoQhDgBZms=";
     };
 
     # Copy lean4lean into the external-project source dir, which is under
-    # the build tree, not the store. Drop git clones that configure would
-    # evaluate. LibUV stays in the unevaluated Emscripten branch.
+    # the build tree, not the store. Copy cadical the same way into the
+    # root list. Drop git clones that configure would evaluate. LibUV
+    # stays in the unevaluated Emscripten branch.
     postPatch = ''
       lean4lean_src=${lean4leanSrc}
+      cadical_src=${cadicalSrc}
       rewrite_cmake() {
         srcfile="$1"
         tmpfile="$srcfile.rewritten"
-        awk -v lean4lean_src="$lean4lean_src" '
+        awk -v lean4lean_src="$lean4lean_src" -v cadical_src="$cadical_src" '
           function drop_git_tag() {
             if ((getline nxt) > 0) {
               if (nxt ~ /^[[:space:]]*GIT_TAG[[:space:]]/) {
@@ -118,7 +137,13 @@ let
             drop_git_tag()
             next
           }
-          /^[[:space:]]*GIT_REPOSITORY https:\/\/github.com\/(ammkrn\/nanoda_lib|leanprover\/con-leche|leanprover\/con-ron)$/ {
+          /^[[:space:]]*GIT_REPOSITORY https:\/\/github.com\/arminbiere\/cadical$/ {
+            print "    DOWNLOAD_COMMAND ''${CMAKE_COMMAND} -E copy_directory " cadical_src " <SOURCE_DIR>"
+            print "    UPDATE_COMMAND \"\""
+            drop_git_tag()
+            next
+          }
+          /^[[:space:]]*GIT_REPOSITORY https:\/\/github.com\/(ammkrn\/nanoda_lib|leanprover\/con-leche|leanprover\/con-ron|leanprover\/lean-beam)$/ {
             print "    DOWNLOAD_COMMAND ''${CMAKE_COMMAND} -E echo \"not part of ALL\""
             print "    UPDATE_COMMAND \"\""
             drop_git_tag()
@@ -133,11 +158,13 @@ let
       }
       rewrite_cmake src/CMakeLists.txt
       rewrite_cmake stage0/src/CMakeLists.txt
+      rewrite_cmake CMakeLists.txt
       for f in src/CMakeLists.txt stage0/src/CMakeLists.txt; do
         if grep -q "GIT_REPOSITORY https://github.com/Kha/lean4lean" "$f" \
           || grep -q "GIT_REPOSITORY https://github.com/ammkrn/nanoda_lib" "$f" \
           || grep -q "GIT_REPOSITORY https://github.com/leanprover/con-leche" "$f" \
-          || grep -q "GIT_REPOSITORY https://github.com/leanprover/con-ron" "$f"; then
+          || grep -q "GIT_REPOSITORY https://github.com/leanprover/con-ron" "$f" \
+          || grep -q "GIT_REPOSITORY https://github.com/leanprover/lean-beam" "$f"; then
           echo "git clone still present in $f" >&2
           exit 1
         fi
@@ -146,6 +173,14 @@ let
           exit 1
         fi
       done
+      if grep -q "GIT_REPOSITORY https://github.com/arminbiere/cadical" CMakeLists.txt; then
+        echo "git clone still present in CMakeLists.txt" >&2
+        exit 1
+      fi
+      if ! grep -q "copy_directory $cadical_src" CMakeLists.txt; then
+        echo "cadical source path missing in CMakeLists.txt" >&2
+        exit 1
+      fi
     '';
 
     preConfigure = ''
@@ -421,7 +456,9 @@ let
     "CompilePathApply"
   ];
 
-  closureFiles = map (mod: "SystemsLean/${mod}.lean") (closureMods ++ [ "PackageTypecheck" ]);
+  activeMods = if compiledMods == null then closureMods else compiledMods;
+  driverBase = lib.removeSuffix ".lean" (baseNameOf driver);
+  closureFiles = map (mod: "SystemsLean/${mod}.lean") (activeMods ++ [ driverBase ]);
 
   # A flake copy of this repo omits files git does not track. Twenty-one
   # closure modules are untracked, and this file must not git add.
@@ -436,7 +473,7 @@ let
   # Only the closure sources. OccupancyProbe and the other product
   # files stay out of this store path.
   closureSrc = builtins.path {
-    name = "slake-bootstrap-closure";
+    name = "${pname}-closure";
     path = systemsRoot;
     filter =
       path: type:
@@ -456,7 +493,7 @@ let
     acc: mod:
     let
       leanAttrs = buildEnv // {
-        name = "slake-bootstrap-${mod}.c";
+        name = "${pname}-${mod}.c";
         inherit system;
         outputs = [
           "out"
@@ -479,7 +516,7 @@ let
         if acc.tree == null then leanAttrs else leanAttrs // { LEAN_PATH = acc.tree; }
       );
       placed = builtins.derivation {
-        name = "slake-bootstrap-${mod}-place";
+        name = "${pname}-${mod}-place";
         inherit system;
         builder = "${pkgs.coreutils}/bin/install";
         args = [
@@ -495,7 +532,7 @@ let
           placed
         else
           builtins.derivation {
-            name = "slake-bootstrap-${mod}-tree";
+            name = "${pname}-${mod}-tree";
             inherit system;
             builder = "${pkgs.rsync}/bin/rsync";
             args = [
@@ -511,14 +548,14 @@ let
       tree = tree;
       cs = acc.cs ++ [ compiled ];
     }
-  ) { tree = null; cs = [ ]; } closureMods;
+  ) { tree = null; cs = [ ]; } activeMods;
 
-  # Upstream Lean 4.35.0 emits C for the driver. Thread cap is -j 1.
+  # Upstream Lean 4.37.1 emits C for the driver. Thread cap is -j 1.
   # LEAN_PATH is the closure olean tree, not the Lean library alone.
   stageA = builtins.derivation (
     buildEnv
     // {
-      name = "slake-bootstrap.c";
+      name = "${pname}.c";
       inherit system;
       builder = "${lean}/bin/lean";
       args = [
@@ -528,7 +565,7 @@ let
         closureSrc
         "-c"
         (builtins.placeholder "out")
-        "${closureSrc}/SystemsLean/PackageTypecheck.lean"
+        "${closureSrc}/SystemsLean/${driverBase}.lean"
       ];
       LEAN_PATH = compileClosure.tree;
     }
@@ -539,7 +576,7 @@ let
   stageB = builtins.derivation (
     buildEnv
     // {
-      name = "slake-bootstrap";
+      name = pname;
       inherit system;
       builder = "${lean}/bin/leanc";
       args = [
@@ -550,6 +587,23 @@ let
       ] ++ map (compiled: "${compiled}") compileClosure.cs;
     }
   );
+
+  wrapped =
+    if wrapBin then
+      builtins.derivation {
+        name = pname;
+        inherit system;
+        builder = "${pkgs.coreutils}/bin/install";
+        args = [
+          "-D"
+          "-m"
+          "755"
+          stageB
+          "${builtins.placeholder "out"}/bin/${pname}"
+        ];
+      }
+    else
+      stageB;
 in
-assert lib.hasSuffix "PackageTypecheck.lean" (baseNameOf driver);
-stageB
+assert compiledMods != null || lib.hasSuffix "PackageTypecheck.lean" (baseNameOf driver);
+wrapped

@@ -11,7 +11,7 @@ Host elaboration of one Systems Lean module, on surmount-1 only, nice 19, one th
 ```
 cd /home/nixbuilder/iso/src/systems
 export LEAN_NUM_THREADS=1
-/run/current-system/sw/bin/nice -n 19 /nix/store/4bfysnfphwfi7yy4rx1plkr51c2q0s92-lean4-4.35.0/bin/lake build SystemsLean.CheckQuantitativeGrade
+/run/current-system/sw/bin/nice -n 19 /nix/store/mnbhn2vlxvhjm1lzkxilq19by1zgi9nr-lean4-4.37.1/bin/lake build SystemsLean.CheckQuantitativeGrade
 ```
 
 `lake env lean SystemsLean/CheckQuantitativeGrade.lean` exited 0 on 2026-11-06 and wrote no olean. That exit is not acceptance. Acceptance is `lake build` of the module, an olean on disk, and a later `#eval` of `SystemsLean.Mult.checkQuantitativeGrade` on the four `GradeCase` values. That build succeeded the same day. The four results were `accepted exactly-once`, `linear value used twice`, `linear value not used`, and `erased value demanded at runtime`. The Lake IR C for that module contained `lean_inc`. That C is the host compiler's output. It is not the freestanding emit. Do not copy it onto `src/systems/emit/slake_freestanding.c`.
