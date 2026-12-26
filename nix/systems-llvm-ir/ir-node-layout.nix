@@ -4,6 +4,7 @@
 # Does not require rustc/clang/llc binaries. Does not shell out.
 # Out-of-tree rustc size/align/offset dogfood stays under TMPDIR.
 # Not FullBackend. Not product Rust under src/. C product wire unchanged.
+# LLVM-LINK-SMOKE-THIN-V0: just module is process glue; vtable mill is dest IR.
 # Greppable: HOST-IR-NODE-LAYOUT, SLAKE_IR_NODE_LAYOUT_V0,
 # RICHER-THAN-I32-LAYOUT, IrNodeRecord, richer-record-layout,
 # HOST-LLVM-LINK-SMOKE, SLAKE_LLVM_LINK_SMOKE_V0, llvm-link-smoke.
@@ -49,6 +50,7 @@
         "not full backend"
         "not product Rust"
         "mktemp"
+        "LLVM-LINK-SMOKE-THIN-V0"
       ];
     }
   ];

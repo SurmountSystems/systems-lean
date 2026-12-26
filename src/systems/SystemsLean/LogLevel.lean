@@ -50,10 +50,10 @@ instance : LT Severity where
 instance : LE Severity where
   le a b := a.toNat <= b.toNat
 
-instance : DecidableRel (alpha := Severity) (* < *) := fun a b =>
+instance : DecidableRel (fun a b : Severity => a < b) := fun a b =>
   inferInstanceAs (Decidable (a.toNat < b.toNat))
 
-instance : DecidableRel (alpha := Severity) (* <= *) := fun a b =>
+instance : DecidableRel (fun a b : Severity => a <= b) := fun a b =>
   inferInstanceAs (Decidable (a.toNat <= b.toNat))
 
 /-- Default max. error, warn, and info are kept. debug and trace are not. -/

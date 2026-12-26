@@ -11,6 +11,7 @@ rec {
     ++ unitFileViolations
     ++ unitCountViolations
     ++ emitReleaseMatchViolations
+    ++ wipEmitResidualPresenceViolations
     ++ productKernelSelfApplyModuleViolations
     ++ productOutKernelEvidenceViolations
     ++ productPathBootstrapViolations
@@ -308,6 +309,8 @@ rec {
       + selfHostCompleteSummary
       + "; "
       + residualFreeMeasureSummary
+      + "; "
+      + wipEmitResidualPresenceSummary
       + "; stage ${residualFreeMeasureStageId} / ${residualFreeMeasureHostId} / ${residualFreeMeasureSelfHostId}"
       + "; ${productKernelSelfApplyStageId} / ${productKernelSelfApplyHostId} / ${productKernelSelfApplySelfHostId}"
       + "; ${productOutKernelStageId} / ${productOutKernelHostId} / ${productOutKernelSelfHostId}"

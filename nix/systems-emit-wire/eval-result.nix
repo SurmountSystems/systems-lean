@@ -18,6 +18,8 @@ with env;
     residualFreeMeasureStageId
     residualFreeMeasureHostId
     residualFreeMeasureSelfHostId
+    wipEmitResidualPresenceGreen
+    wipEmitResidualPresenceSummary
     productKernelSelfApplyModuleGreen
     productKernelSelfApplyModuleSummary
     productKernelSelfApplyStageId

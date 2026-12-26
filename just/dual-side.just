@@ -156,10 +156,10 @@ _capped-nice-typecheck mem_g:
 
 
 # Slake-owned replacement for (cd src/systems && lake build) / just bench-lake-host.
-# Runs SystemsLean.PackageTypecheck via lean --run (chunked kernel compile of
+# Runs native ELF slake-package-typecheck (chunked kernel compile of
 # product modules; oleans durable under build/package-typecheck, not temp;
 # leftover isolation-test Lean files omitted; occupancy living omitted;
-# kitchen-sink barrel SystemsLean omitted; one Lean process per module).
+# kitchen-sink barrel SystemsLean omitted; one ELF process per module).
 # slakeOwnsPackageTypecheck stays false. FullHost stays false. Not Lake-gone.
 # Not occupancy count. Not mill 69. Do not skip-GREEN on hostname horizon.
 # Do not fold into just check. Do not invoke lake. Do not remill. Do not
@@ -175,6 +175,8 @@ slake-typecheck-src-systems:
     root="$(pwd)"
     src_root="$root/src/systems"
     src="$src_root/SystemsLean/PackageTypecheck.lean"
+    elf="$root/build/package-typecheck/slake-package-typecheck"
+    lock="$root/var/package-typecheck.lock"
     # nixbuilder login PATH may omit elan. Not skip-GREEN: still fail if
     # no host Lean. Horizon without Lean stays red.
     if ! command -v lean >/dev/null 2>&1; then
@@ -195,17 +197,37 @@ slake-typecheck-src-systems:
       echo "package is not owned" >&2
       exit 1
     fi
-    # Mill-class threads. OccupancyProbe stays 1 and is not this job.
-    : "${LEAN_NUM_THREADS:=16}"
+    mkdir -p "$root/var" "$root/build/package-typecheck"
+    lake_elf="$src_root/.lake/build/bin/slake-package-typecheck"
+    if [[ ! -x "$elf" && -x "$lake_elf" ]]; then
+      cp -f "$lake_elf" "$elf"
+    fi
+    if [[ ! -x "$elf" ]]; then
+      echo "slake-typecheck-src-systems RED: miss native ELF $elf" >&2
+      echo "package is not owned" >&2
+      exit 1
+    fi
+    # Parent wait; children set LEAN_NUM_THREADS=1. OccupancyProbe stays 1.
+    : "${LEAN_NUM_THREADS:=1}"
     export LEAN_NUM_THREADS
+    # Recipe default 32. Lean clamp 1 .. 64. OccupancyProbe stays 1.
+    : "${SLAKE_TYPECHECK_JOBS:=32}"
+    export SLAKE_TYPECHECK_JOBS
     # Durable oleans. Never IO.FS.createTempDir. Never under src/systems
     # sources. /build/ is gitignored.
     : "${SLAKE_OLEAN_DIR:=$root/build/package-typecheck}"
+    export SLAKE_OLEAN_DIR
     # Library walk: named subset probes skip nested live compiles.
     # Prefix-only: do not export SLAKE_PACKAGE_TYPECHECK. A leftover
     # export would plant Lake probe builds if a later lake inherited
     # this env. Lake build of a probe leaves this unset. Not skip-GREEN.
-    SLAKE_PACKAGE_TYPECHECK=1 SLAKE_OLEAN_DIR="$SLAKE_OLEAN_DIR" nice -n 19 lean -R "$src_root" -D maxRecDepth=8192 --run "$src"
+    # File lock on package-typecheck.lock only. Do not hold remote-nix.lock.
+    exec 9>"$lock"
+    flock 9  # file lock: package-typecheck.lock
+    SLAKE_PACKAGE_TYPECHECK=1 SLAKE_OLEAN_DIR="$SLAKE_OLEAN_DIR" \
+      SLAKE_TYPECHECK_JOBS="$SLAKE_TYPECHECK_JOBS" \
+      LEAN_NUM_THREADS="$LEAN_NUM_THREADS" \
+      nice -n 19 "$elf" "$@"
 
 # Freestanding-first cc -c on emit + link/run behavioral probe.
 # Under just check, SYSTEMS_PRODUCT_WIRE_FRESH=1 skips second just build (build already ran).

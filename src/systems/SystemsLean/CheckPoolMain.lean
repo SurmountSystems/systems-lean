@@ -1664,7 +1664,7 @@ def primePoolThreads : IO Nat := do
   let mut tasks : List (Task (Except IO.Error Unit)) := []
   for _ in List.range 32 do
     let task <- IO.asTask (prio := Task.Priority.default) do
-      started.modify (* + 1)
+      started.modify (fun n => n + 1)
       while !(<- release.get) do
         IO.sleep 20
     tasks := task :: tasks

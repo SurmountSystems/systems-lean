@@ -14,7 +14,9 @@ let
   helperRel = "just/first-host-tool.just";
   inventoryRel = "src/systems/host-tools-inventory.md";
   expectedLeanExe = 69;
+  # slake-package-typecheck is a typecheck driver, not a mill row.
   leanExeMarker = "lean_exe \"";
+  typecheckDriverMarker = "lean_exe \"slake-package-typecheck\"";
 
   exists = rel: builtins.pathExists (root + "/${rel}");
   readRel =
@@ -41,11 +43,19 @@ let
   helperContent = readRel helperRel;
   inventoryContent = readRel inventoryRel;
 
+  typecheckDriverCount =
+    if lakeContent == null then
+      0
+    else if has typecheckDriverMarker lakeContent then
+      1
+    else
+      0;
   leanExeCount =
     if lakeContent == null then
       0
     else
-      builtins.length (lib.splitString leanExeMarker lakeContent) - 1;
+      (builtins.length (lib.splitString leanExeMarker lakeContent) - 1)
+      - typecheckDriverCount;
 
   countViolations =
     if lakeContent == null then

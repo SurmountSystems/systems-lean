@@ -372,3 +372,8 @@ lean_exe "slake-runtime-bench-fail-closed-shape" where
 
 -- CheckPoolMain, MemoryPairMain, CheckRecordMain stay under lean_lib
 -- SystemsLean. They have no lean_exe. Mill fence stays 69.
+
+-- Typecheck driver. Not a mill row. Occupancy 49. Mill fence stays 69.
+lean_exe "slake-package-typecheck" where
+  root := `SystemsLean.PackageTypecheck
+  supportInterpreter := true

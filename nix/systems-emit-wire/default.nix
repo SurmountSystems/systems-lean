@@ -444,6 +444,18 @@ let
   };
   inherit (evalEmitReleaseMatch) emitReleaseMatchViolations;
 
+  evalWipEmitResidualPresence = import ./eval-wip-emit-residual-presence.nix {
+    inherit
+      readRel
+      emitC
+      ;
+  };
+  inherit (evalWipEmitResidualPresence)
+    wipEmitResidualPresenceViolations
+    wipEmitResidualPresenceGreen
+    wipEmitResidualPresenceSummary
+    ;
+
 
   # HostPin / claim-path scanners (Sub-1-KLOC slices).
   # residualFreeReleasePresent / residualFreeMeasureGreen come from hostpin-1 via fold.
@@ -548,6 +560,9 @@ let
         unitFileViolations
         unitCountViolations
         emitReleaseMatchViolations
+        wipEmitResidualPresenceViolations
+        wipEmitResidualPresenceGreen
+        wipEmitResidualPresenceSummary
         unitPaths
         unitSurfaceCount
         requiredFiles
@@ -563,6 +578,8 @@ in import ./eval-result.nix (
     inherit
       residualFreeMeasureGreen
       residualFreeReleasePresent
+      wipEmitResidualPresenceGreen
+      wipEmitResidualPresenceSummary
       unitPaths
       unitSurfaceCount
       requiredFiles

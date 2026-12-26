@@ -34,8 +34,11 @@ def livePackageTypecheckSource : String := r#"
   Chunked: parent spawns --compile-one children. Ready-queue: a module
   runs only when every in-walk import already has an olean (or the
   import is omitted from the default walk). Up to SLAKE_TYPECHECK_JOBS
-  concurrent children (default 4, min 1, max 4). Child --compile-one
-  does not spawn (nested skip).
+  concurrent children (Lean default 4, min 1, max 64; recipe exports 32).
+  Child --compile-one does not spawn (nested skip). Skip a module when
+  the durable olean is newer than that .lean and newer than import
+  oleans, unless --force. --only NAME (repeat or comma list) walks
+  those names plus in-walk deps. Summary lines: names= pass= fail=.
   Default walk omits leftover isolation-test Lean files
   (SystemsLean.ElabMeetNamed*Probe), occupancy living files, and
   kitchen-sink barrel SystemsLean. Transitive omit when a remaining
@@ -46,7 +49,8 @@ def livePackageTypecheckSource : String := r#"
   Greppable: slake-typecheck-src-systems, slakeOwnsPackageTypecheck,
   tryCompileOnDiskModuleIO, PackageTypecheck, printMessageLog,
   SLAKE_PACKAGE_TYPECHECK, SystemsLean.PackageTypecheck,
-  HOST-ELAB-MEET, SLAKE_OLEAN_DIR, SLAKE_TYPECHECK_JOBS, SKELETON.
+  HOST-ELAB-MEET, SLAKE_OLEAN_DIR, SLAKE_TYPECHECK_JOBS, SKELETON,
+  --only, --force.
   Module: SystemsLean.PackageTypecheck
   Short role name (not ProductPathFreestanding*).
   Red/green: just slake-typecheck-src-systems (chunked product walk;
@@ -195,9 +199,9 @@ def compileOneName (args : List String) : Option String :=
     if n.isEmpty || n.startsWith "--" then none else some n
   | _ => none
 
-/-- Parent walk jobs. Default 4. Clamp 1 .. 4. Child path does not read this. -/
+/-- Parent walk jobs. Lean default 4. Clamp 1 .. 64. Child path does not read this. -/
 def clampTypecheckJobs (n : Nat) : Nat :=
-  if n < 1 then 1 else if n > 4 then 4 else n
+  if n < 1 then 1 else if n > 64 then 64 else n
 
 def parseTypecheckJobs : IO Nat := do
   match <- IO.getEnv "SLAKE_TYPECHECK_JOBS" with
@@ -470,38 +474,41 @@ def inWalkImportsReady (n : String)
     (completed : List String) : Bool :=
   (listedDepsOf n deps).all fun d => completed.any (fun c => c == d)
 
-/-- Spawn the same lean binary as --compile-one. Inherit stdout.
-    Child env forces SLAKE_TYPECHECK_JOBS=1 (nested skip; child must not spawn). -/
-def spawnCompileOneChild (srcRoot oleanDir : System.FilePath) (n : String) :
+/-- Spawn this native ELF with --compile-one. Not lean --run.
+    Child env: SLAKE_TYPECHECK_JOBS=1, LEAN_NUM_THREADS=1. -/
+def spawnCompileOneChild (oleanDir : System.FilePath) (n : String) :
     IO (Option CompileChild) := do
-  let leanBin <-
+  let appPath? <-
     try
       let p <- IO.appPath
-      pure p.toString
+      pure (some p.toString)
     catch _ =>
-      pure "lean"
-  let script := srcRoot / "SystemsLean" / "PackageTypecheck.lean"
-  unless (<- script.pathExists) do
-    printMiss s!"walker missing {script}"
+      pure none
+  match appPath? with
+  | none =>
+    printMiss "IO.appPath failed (need native ELF)"
     return none
-  let child <- IO.Process.spawn {
-    cmd := leanBin
-    args := #[
-      "-R", srcRoot.toString,
-      "-D", "maxRecDepth=8192",
-      "--run", script.toString,
-      "--compile-one", n
-    ]
-    stdin := .inherit
-    stdout := .inherit
-    stderr := .inherit
-    env := #[
-      ("SLAKE_PACKAGE_TYPECHECK", some "1"),
-      ("SLAKE_OLEAN_DIR", some oleanDir.toString),
-      ("SLAKE_TYPECHECK_JOBS", some "1")
-    ]
-  }
-  pure (some { name := n, child := child })
+  | some app =>
+    let base := (System.FilePath.mk app).fileName
+    match base with
+    | some "lean" =>
+      printMiss "parent is lean, not native ELF"
+      return none
+    | _ =>
+      let child <- IO.Process.spawn {
+        cmd := app
+        args := #["--compile-one", n]
+        stdin := .inherit
+        stdout := .inherit
+        stderr := .inherit
+        env := #[
+          ("SLAKE_PACKAGE_TYPECHECK", some "1"),
+          ("SLAKE_OLEAN_DIR", some oleanDir.toString),
+          ("SLAKE_TYPECHECK_JOBS", some "1"),
+          ("LEAN_NUM_THREADS", some "1")
+        ]
+      }
+      pure (some { name := n, child := child })
 
 /-- SIGTERM leftover children, then wait so they do not leak. -/
 def reapCompileChildren (xs : Array CompileChild) : IO Unit := do
@@ -571,7 +578,7 @@ partial def runReadyQueueIO (plan : WalkPlan) (oleanDir : System.FilePath)
             started' := started' + 1
             IO.println s!"compile {started'}/{total} {n}"
             flushOut
-            match <- spawnCompileOneChild plan.srcRoot oleanDir n with
+            match <- spawnCompileOneChild oleanDir n with
             | none =>
               spawnFail := true
               still := still ++ [n]

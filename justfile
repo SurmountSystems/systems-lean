@@ -1,5 +1,10 @@
 # Systems Lean -- thin task runner. Flake owns packages/apps/checks.
 # just build is nix run .#product-wire-write. Wave 1 is just check-remote.
+# Leftover mill/bench/llvm/host just/*.just modules are stubs
+# (just check-remote-one <attr>). Mill 69 bodies stay in
+# first-host-tool.just and later-host-tools.just.
+# dual-side.just stays typecheck plus elaborate.
+# just check is flake checks only. Do not fold typecheck into it.
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 set positional-arguments
