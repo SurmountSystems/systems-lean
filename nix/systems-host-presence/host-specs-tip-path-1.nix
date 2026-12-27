@@ -5,7 +5,10 @@
   hostSpecsTipPath1 = [
     {
       # Freestanding product path readiness (after HOST-INVENTORY-CLOSE).
-      # Fail-closed pins: residual free / complete / unlock claims stay false.
+      # DualResidual.residualFreeClaimed true is the residual-free claim pin
+      # (host-specs-hold-close). Occupancy dest is OccupancyTheorems (occupancy
+      # 49). ProductPath.residualFreeClaimed is L2-Emit (true). Do not require
+      # ProductPath residualFreeClaimed false. Do not grep a just comment.
       # Structural compose pins: readiness must fold inventoryCloseReady + unit
       # path + program path + emit path + join unit + join program + self-host
       # unit + self-host program + matrix unit + matrix program + surface
@@ -105,7 +108,8 @@
         "Not freestanding emit residual free"
         "Not full LLVM backend"
         # Claim pins (presence fail-closed without Lake): defs on parent.
-        "def residualFreeClaimed : Bool := false"
+        # DualResidual.residualFreeClaimed true is the residual-free claim.
+        # Do not require ProductPath residualFreeClaimed false.
         "def productSelfHostCompleteClaimed : Bool := true"
         # Structural compose pins: readiness must fold inventory close + paths.
         "InventoryClose.inventoryCloseReady"
@@ -209,18 +213,18 @@
         "example"
         "productPathReady_true"
         "productPathCloseReady_true"
-        "residualFreeClaimed_false"
+        "residualFreeClaimed_true"
         "productPathFurtherAliasTheaterHeld_true"
-        "productPathDoesNotMeanResidualFree_true"
+        "productPathDoesNotMeanResidualFree_false"
         "theorem productPathReady_true"
         "theorem productPathCloseReady_true"
-        "theorem residualFreeClaimed_false"
+        "theorem residualFreeClaimed_true"
         "theorem productPathFurtherAliasTheaterHeld_true"
-        "example : residualFreeClaimed = false"
+        "example : residualFreeClaimed = true"
         "example : productSelfHostCompleteClaimed = true"
         "example : productPathReady = true"
         "example : productPathDoesNotComplete = true"
-        "example : productPathDoesNotMeanResidualFree = true"
+        "example : productPathDoesNotMeanResidualFree = false"
         "example : freestandingUnitProductPathReady = true"
         "example : freestandingProgramProductPathReady = true"
         "example : freestandingEmitProductPathReady = true"
@@ -232,7 +236,7 @@
         "example : freestandingMatrixProgramProductPathReady = true"
         "example : productPathLadderClosedOk = true"
         "example : productPathCloseReady = true"
-        "example : productPathCloseDoesNotMeanResidualFree = true"
+        "example : productPathCloseDoesNotMeanResidualFree = false"
         "example : productPathFurtherAliasTheaterHeld = true"
         "CompilePath.unitCompileReady HostCompose.empty"
         "KernelEmit.unmintedEmitCompose"

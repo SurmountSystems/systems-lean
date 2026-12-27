@@ -12,7 +12,6 @@
     "src/systems/SystemsLean/LlvmCfgUnitProduction.lean"
     "src/systems/SystemsLean/LlvmCfgHonesty.lean"
     "out/llvm-ir/slake_graph_ssa.ll"
-    "just/llvm.just"
   ];
 
   contentSpecs = [
@@ -69,19 +68,6 @@
         "Not full CFG/dominance"
         "SSA-SHAPED"
         "EMPTY-GRAPH-OK"
-      ];
-    }
-    {
-      rel = "just/llvm.just";
-      all = [
-        "graph-cfg-production-deepen:"
-        "GRAPH-CFG-PRODUCTION-DEEPEN"
-        "MULTI-UNIT-CFG-PRODUCTION-DEEPEN-GRAPH"
-        "fixture tip fullBackend"
-        "not production opt"
-        "not full dominance"
-        "GRAPH-MERGE-PHI-PREDS-THREE"
-        "GRAPH-SSA-CFG-DUAL-PIN"
       ];
     }
   ];

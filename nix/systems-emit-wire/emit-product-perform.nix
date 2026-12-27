@@ -20,16 +20,12 @@ rec {
   ];
   # Path for Mult..Apply scaffold (perform Lake load tokens scan target).
   productPathPerformLakeLoadPath = "src/systems/SystemsLean/FreestandingEmitLoadScaffold.lean";
-  # Install step mechanism (cp half): just/product-wire.just has build + install cp.
-  # B10 isolates Lake-free install-only recipe.
-  productPathPerformInstallPath = "just/product-wire.just";
+  # Install step mechanism: just build is the official product wire.
+  # B10 isolates Lake-free install-only recipe (now just build, not a leftover alias).
+  productPathPerformInstallPath = "justfile";
   productPathPerformInstallTokens = [
     "build"
-    "cp -f"
-    "out/freestanding-c"
-    "slake_freestanding"
-    "lake build slake-emit-freestanding-c"
-    "lake exe slake-emit-freestanding-c"
+    "product-wire-write"
   ];
   productPathPerformAcceptanceTokens = [
     "SELF-HOST-PRODUCT-PATH-PERFORM"
@@ -104,15 +100,12 @@ rec {
   productPathPerformStepStageId = "SLAKE_SELF_HOST_PRODUCT_PATH_PERFORM_STEP_V0";
   productPathPerformStepHostId = "HOST-SELF-HOST-PRODUCT-PATH-PERFORM-STEP";
   productPathPerformStepSelfHostId = "SELF-HOST-PRODUCT-PATH-PERFORM-STEP";
-  productPathPerformStepInstallPath = "just/product-wire.just";
-  # Structural positive tokens for install-only recipe (not prose-only Lake-free).
+  productPathPerformStepInstallPath = "justfile";
+  # Structural positive tokens for the official wire (just build).
   # Negative: pure Nix extracts recipe body and forbids leading lake build/exe cmds.
   productPathPerformStepInstallTokens = [
-    "install-freestanding-c-out"
-    "cp -f"
-    "out/freestanding-c"
-    "slake_freestanding"
-    "src/systems/emit"
+    "build"
+    "product-wire-write"
   ];
   # Forbidden as command lines in install-freestanding-c-out body (after strip ws).
   productPathPerformStepInstallForbiddenCmdPrefixes = [

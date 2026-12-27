@@ -19,7 +19,6 @@
     "src/systems/emit/slake_mult_subset.h"
     "out/llvm-ir/slake_mult.ll"
     "out/llvm-ir/slake_mult_ssa.ll"
-    "just/llvm.just"
   ];
 
   contentSpecs = [
@@ -128,19 +127,6 @@
         "FAIL-CLOSED-UNKNOWN-GRADE"
         "ofNat?"
         "isValidTag"
-      ];
-    }
-    {
-      rel = "just/llvm.just";
-      all = [
-        "mult-foreign-link-success:"
-        "HOST-MULT-FOREIGN-LINK"
-        "SLAKE_MULT_FOREIGN_LINK_SUCCESS_V0"
-        "MULT-FOREIGN-LINK-SUCCESS"
-        "MULT-FOREIGN-DUAL-AGREEMENT"
-        "not full Graph layout"
-        "not full backend"
-        "not Linear foreign link"
       ];
     }
   ];

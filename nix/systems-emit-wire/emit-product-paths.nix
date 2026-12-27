@@ -351,14 +351,11 @@ rec {
     "slake_freestanding.c"
     "SLAKE_EMIT_FREESTANDING_C_V0"
   ];
-  # Install step: just build (just/product-wire.just) copies emit -> product Out.
-  productWriterPathExecutionInstallPath = "just/product-wire.just";
+  # Install step: just build (nix run .#product-wire-write) is the official wire.
+  productWriterPathExecutionInstallPath = "justfile";
   productWriterPathExecutionInstallTokens = [
     "build"
-    "cp -f"
-    "out/freestanding-c"
-    "slake_freestanding"
-    "SLAKE_EMIT_FREESTANDING_C_V0"
+    "product-wire-write"
   ];
   productWriterPathExecutionAcceptanceTokens = [
     "SELF-HOST-PRODUCT-WRITER-PATH-EXEC"

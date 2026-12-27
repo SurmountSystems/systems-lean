@@ -22,7 +22,6 @@
     "out/llvm-ir/slake_types_ssa.ll"
     "out/llvm-ir/slake_program_ssa.ll"
     "out/llvm-ir/slake_graph_ssa.ll"
-    "just/llvm.just"
   ];
 
   contentSpecs = [
@@ -138,22 +137,6 @@
         "merge:"
         "Not production LLVM backend"
         "Not full CFG/dominance"
-      ];
-    }
-    {
-      rel = "just/llvm.just";
-      all = [
-        "multi-unit-dominance-frontier-deepen:"
-        "linear-dominance-frontier-deepen:"
-        "types-dominance-frontier-deepen:"
-        "program-dominance-frontier-deepen:"
-        "graph-dominance-frontier-deepen:"
-        "MULTI-UNIT-DOMINANCE-FRONTIER-DEEPEN"
-        "LINEAR-DOMINANCE-FRONTIER-DEEPEN"
-        "TYPES-DOMINANCE-FRONTIER-DEEPEN"
-        "PROGRAM-DOMINANCE-FRONTIER-DEEPEN"
-        "GRAPH-DOMINANCE-FRONTIER-DEEPEN"
-        "DominanceClaimed false"
       ];
     }
   ];

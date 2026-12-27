@@ -459,9 +459,96 @@ let
 
   # HostPin / claim-path scanners (Sub-1-KLOC slices).
   # residualFreeReleasePresent / residualFreeMeasureGreen come from hostpin-1 via fold.
+  #
+  # Just-file substring pin overlay: emit-wire must not require a just file
+  # to contain a recipe name as a comment. Dest is dest Lean OccupancyTheorems
+  # (occupancy 49), dest Lean Capable (orderedPipelineRecipe =
+  # regenerate-product-path), and dest flake.nix attrs systems-host-presence
+  # plus systems-mill-inventory. DualResidual.residualFreeClaimed stays true.
+  # ProductPath.residualFreeClaimed is not this overlay.
+  destOccupancyRel = "src/systems/SystemsLean/OccupancyTheorems.lean";
+  destCapableRel = "src/systems/SystemsLean/Capable.lean";
+  flakeRel = "flake.nix";
+  destOccupancyTokens = [
+    "occupancy 49"
+    "slakeOwnsPackageTypecheck stays false"
+    "FullHost stays false"
+    "Do not claim 50"
+    "OccupancyTheorems"
+  ];
+  destCapableTokens = [
+    "regenerate-product-path"
+    "def orderedPipelineRecipe : String := \"regenerate-product-path\""
+  ];
+  destFlakeTokens = [
+    "systems-host-presence"
+    "systems-mill-inventory"
+  ];
+  destJustfileRel = "justfile";
+  destJustfileTokens = [
+    "build"
+    "product-wire-write"
+  ];
+  justFilePinOverlay = {
+    productWriterPathExecutionInstallPath = destJustfileRel;
+    productWriterPathExecutionInstallTokens = destJustfileTokens;
+    productPathPerformInstallPath = destJustfileRel;
+    productPathPerformInstallTokens = destJustfileTokens;
+    productPathPerformStepInstallPath = destJustfileRel;
+    productPathPerformStepInstallTokens = destJustfileTokens;
+    productPathPerformReadJustPath = flakeRel;
+    productPathPerformReadJustTokens = destFlakeTokens;
+    productPathPerformComposeJustPath = flakeRel;
+    productPathPerformComposeJustTokens = destFlakeTokens;
+    productPathPerformWriteHcJustPath = flakeRel;
+    productPathPerformWriteHcJustTokens = destFlakeTokens;
+    productPathFreestandingCapableJustPath = destCapableRel;
+    productPathFreestandingCapableJustTokens = destCapableTokens;
+    productPathFreestandingCapableStepContractJustPath = destCapableRel;
+    productPathFreestandingCapableStepContractJustTokens = destCapableTokens;
+    productPathFreestandingCapableReadJustPath = destCapableRel;
+    productPathFreestandingCapableReadJustTokens = destCapableTokens;
+    productPathFreestandingCapableComposeJustPath = destCapableRel;
+    productPathFreestandingCapableComposeJustTokens = destCapableTokens;
+    productPathFreestandingCapableWriteHcJustPath = destCapableRel;
+    productPathFreestandingCapableWriteHcJustTokens = destCapableTokens;
+    productPathFreestandingCapableRegenerateJustPath = destCapableRel;
+    productPathFreestandingCapableRegenerateJustTokens = destCapableTokens;
+    productPathFreestandingCapableInstallOutJustPath = destCapableRel;
+    productPathFreestandingCapableInstallOutJustTokens = destCapableTokens;
+    productPathFreestandingCapableFullBarJustPath = destCapableRel;
+    productPathFreestandingCapableFullBarJustTokens = destCapableTokens;
+    productPathOwnershipRegenerateJustPath = flakeRel;
+    productPathOwnershipRegenerateJustTokens = destFlakeTokens;
+    productPathFreestandingPerformEvidenceJustPath = flakeRel;
+    productPathFreestandingPerformEvidenceJustTokens = destFlakeTokens;
+    productPathFreestandingPerformOfficialPathJustPath = flakeRel;
+    productPathFreestandingPerformOfficialPathJustTokens = destFlakeTokens;
+    productPathFreestandingPerformOfficialPathAlternateJustPath = flakeRel;
+    productPathFreestandingPerformOfficialPathAlternateJustTokens = destFlakeTokens;
+    productPathFreestandingPerformDualEqualityWriteParityJustPath = flakeRel;
+    productPathFreestandingPerformDualEqualityWriteParityJustTokens = destFlakeTokens;
+    productPathFreestandingPerformDualEqualityWriteClosePathJustPath = flakeRel;
+    productPathFreestandingPerformDualEqualityWriteClosePathJustTokens = destFlakeTokens;
+    productPathFreestandingPerformDualEqualityWriteApiJustPath = flakeRel;
+    productPathFreestandingPerformDualEqualityWriteApiJustTokens = destFlakeTokens;
+    productPathFreestandingPerformDualEqualityWriteCapableGapJustPath = flakeRel;
+    productPathFreestandingPerformDualEqualityWriteCapableGapJustTokens = destFlakeTokens;
+    productPathOfficialPathRetireOfficialJustPath = destOccupancyRel;
+    productPathOfficialPathRetireOfficialJustTokens = destOccupancyTokens;
+    productPathFreestandingPerformClaimedJustPath = destOccupancyRel;
+    productPathFreestandingPerformClaimedJustTokens = destOccupancyTokens;
+    productPathFreestandingOwnershipClaimedJustPath = destOccupancyRel;
+    productPathFreestandingOwnershipClaimedJustTokens = destOccupancyTokens;
+    stepContractFullJustPath = destOccupancyRel;
+    stepContractFullJustTokens = destOccupancyTokens;
+    selfHostCompleteJustPath = destOccupancyRel;
+    selfHostCompleteJustTokens = destOccupancyTokens;
+  };
+
   envBase = {
     inherit lib has hasI exists readRel checkContent;
-  } // specs;
+  } // specs // justFilePinOverlay;
 
   hostpin = lib.foldl' (acc: path: acc // import path (envBase // acc)) {} [
     ./eval-hostpin-1.nix

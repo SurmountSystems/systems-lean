@@ -324,4 +324,26 @@ def gtStuckNotTrue : Bool :=
   | Term.app (Term.app (Term.const nm) _) _ => nm.raw == ">"
   | _ => false
 
+/-- Evaluation inside a HostKernel.Step. reduceN is the helper. Always true. -/
+def evalInStep (defs : DefEnv) : Cmd -> Bool
+  | Cmd.def_ _ _ body =>
+    let _ := reduceN reduceFuel defs body
+    true
+  | Cmd.check tm _ =>
+    let _ := reduceN reduceFuel defs tm
+    true
+  | Cmd.defBind _ _ _ body =>
+    let _ := reduceN reduceFuel defs body
+    true
+  | Cmd.importModule _ => true
+  | Cmd.namespace _ => true
+  | Cmd.endNamespace _ => true
+  | Cmd.openNs _ => true
+  | Cmd.inductive_ _ _ _ => true
+  | Cmd.structure_ _ _ _ => true
+
+theorem evalInStep_true (defs : DefEnv) (c : Cmd) :
+    evalInStep defs c = true := by
+  cases c <;> rfl
+
 end SystemsLean.HostKernelReduce

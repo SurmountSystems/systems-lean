@@ -8,11 +8,10 @@ rec {
   # Wave B: build + just build live in justfile (scripts deleted).
   # Wave C: Lean FreestandingEmit owns product wire write; bash emit deleted.
   # Compile-path shell stamp deleted: static presence is pure Nix (unit walk +
-  # systems-host HOST-COMPILE-PATH / SLAKE_COMPILE_PATH_V1). Stage id
-  # SLAKE_COMPILE_PATH_V0 remains greppable in just/product-wire.just as retired-shell honesty.
+  # systems-host HOST-COMPILE-PATH / SLAKE_COMPILE_PATH_V1). Leftover
+  # just/product-wire.just alias is retired; official wire is just build.
   requiredDriverAndEmit = [
     "justfile"
-    "just/product-wire.just"
     "src/systems/SystemsLean/CompilePath.lean"
     "src/systems/SystemsLean/FreestandingEmit.lean"
     # SSOT load helpers peel (Body + Banner; Mult..Apply on Scaffold).
@@ -70,20 +69,13 @@ rec {
       ];
     }
     {
-      # Wave B/C: just build owns product wire process glue (modular just/product-wire.just);
+      # Wave B/C: just build owns product wire process glue.
       # Lean FreestandingEmit / freestanding-capable path is the emit writer.
-      # SLAKE_COMPILE_PATH_V0 = retired shell stamp honesty (no script path).
-      rel = "just/product-wire.just";
+      # Leftover just/product-wire.just alias is retired.
+      rel = "justfile";
       all = [
-        "SLAKE_COMPILE_PATH_V0"
-        "SLAKE_COMPILE_PATH_V1"
-        "HOST-COMPILE-PATH"
-        "systems-emit-wire"
-        "slake-emit"
-        "SLAKE_EMIT_FREESTANDING_C_V0"
-        "FreestandingEmit"
-        "product residual free"
-        "not PROVABLY"
+        "build"
+        "product-wire-write"
       ];
     }
     {

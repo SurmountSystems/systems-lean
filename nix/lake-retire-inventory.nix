@@ -2,8 +2,9 @@
 # lake-retire-inventory. Three Lean modules must exist. Inventory tokens
 # are fixed strings in LakeRetireInventory.lean. Named Bool defs must
 # match the recipe pin (whitespace ignored in a short window). Forge bans
-# reject the opposite Bool. Eight recipe names must be line-start names
-# in justfile or just/*.just. Does not call lake. Does not run a binary.
+# reject the opposite Bool. Leftover mill/host just aliases are retired.
+# Living names: justfile `build:` plus flake checks. Humans invoke
+# just check-remote-one <check>. Does not call lake. Does not run a binary.
 # Does not invoke another recipe. Fixed strings via nix/string-contains.nix.
 # No whole-file regex.
 #   import ./lake-retire-inventory.nix { inherit lib; root; }
@@ -78,25 +79,22 @@ let
     (pin dual "hostElaboratorResidualRemains" "true")
     (pin dual "hostElaboratorResidualFreeClaimed" "false")
   ];
-  recipes = [
-    "product-wire-freestanding-write"
+  flakeRel = "flake.nix";
+  justfileRel = "justfile";
+  exists = rel: builtins.pathExists (root + "/${rel}");
+  flakeContent = if exists flakeRel then builtins.readFile (root + "/${flakeRel}") else "";
+  justfileContent = if exists justfileRel then builtins.readFile (root + "/${justfileRel}") else "";
+  flakeChecks = [
     "freestanding-capable-regenerate-without-lake"
-    "mult-subset-rebuild-without-lake"
-    "mult-subset-freestanding-write"
     "mult-subset-freestanding-deepen"
-    "subset-packages-rebuild-join-without-lake"
     "lake-retire-inventory"
-    "build"
+    "host-residual-shrink"
+    "systems-host-presence"
   ];
-  justDir = root + "/just";
-  justEnts = if builtins.pathExists justDir then builtins.readDir justDir else { };
-  justNames = lib.filter (n: justEnts.${n} == "regular") (builtins.attrNames justEnts);
-  justPaths = [ (root + "/justfile") ] ++ map (n: justDir + "/${n}") justNames;
-  justTexts = map (p: if builtins.pathExists p then builtins.readFile p else "") justPaths;
+  justRecipes = [ "build" ];
+  checkPresent = name: has "${name} =" flakeContent;
   recipePresent = name:
-    lib.any (text:
-      lib.any (line: lib.hasPrefix "${name}:" line) (lib.splitString "\n" text)
-    ) justTexts;
+    lib.any (line: lib.hasPrefix "${name}:" line) (lib.splitString "\n" justfileContent);
   tokenViolations =
     if !allExist then [ ]
     else lib.concatMap (tok:
@@ -117,16 +115,21 @@ let
     ) bans;
   recipeViolations =
     if !allExist then [ ]
-    else lib.concatMap (name:
-      if recipePresent name then [ ] else [ "just ${name}: missing recipe name" ]
-    ) recipes;
+    else
+      (lib.concatMap (name:
+        if checkPresent name then [ ] else [ "flake.nix: missing check ${name}" ]
+      ) flakeChecks)
+      ++ (lib.concatMap (name:
+        if recipePresent name then [ ] else [ "just ${name}: missing recipe name" ]
+      ) justRecipes);
   missing =
     lib.concatMap (f: if f.exists then [ ] else absent f.rel "missing file") [ inv self dual ];
   passedToken = if allExist then lib.filter (tok: has tok inv.content) tokens else [ ];
   passedBool = if allExist then lib.filter (p: boolIs p.name p.value p.file.content) bools else [ ];
-  passedRecipe = if allExist then lib.filter recipePresent recipes else [ ];
-  checked = builtins.length passedToken + builtins.length passedBool + builtins.length passedRecipe;
-  expect = builtins.length tokens + builtins.length bools + builtins.length recipes;
+  passedFlake = if allExist then lib.filter checkPresent flakeChecks else [ ];
+  passedRecipe = if allExist then lib.filter recipePresent justRecipes else [ ];
+  checked = builtins.length passedToken + builtins.length passedBool + builtins.length passedFlake + builtins.length passedRecipe;
+  expect = builtins.length tokens + builtins.length bools + builtins.length flakeChecks + builtins.length justRecipes;
   violations = missing ++ tokenViolations ++ boolViolations ++ banViolations ++ recipeViolations;
   ok = violations == [ ] && checked == expect;
   summary =

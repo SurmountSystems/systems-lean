@@ -2,7 +2,9 @@
 # host-residual-shrink. Three Lean files must exist. Fixed tokens must
 # appear in HostResidualShrink.lean or HostResidualShrinkTermOk.lean.
 # Bool and String defs must match. Forge bans reject the opposite Bool.
-# Fourteen recipe names must be line-start names in justfile or just/*.just.
+# Leftover host just aliases are retired. Living names: flake checks
+# host-residual-shrink and systems-host-presence plus justfile
+# check-remote-one. Humans invoke just check-remote-one <check>.
 # Does not call lake. Does not run a binary. Does not invoke another recipe.
 # Fixed strings via nix/string-contains.nix. No whole-file regex.
 #   import ./host-residual-shrink.nix { inherit lib; root; }
@@ -101,20 +103,18 @@ let
     "Mult+MultTheorems+Linear+LinearTheorems+Types+TypesTheorems+IrProgram+IrProgramTheorems+IrGraph+IrGraphTheorems+HostCompose+HostComposeTheorems+Erasure+ErasureTheorems+Extract+ExtractTheorems+CompilePath+KernelMult+KernelLinear+KernelTypes+KernelProgram+KernelMultTheorems+KernelLinearTheorems+KernelTypesTheorems+KernelProgramTheorems+JoinMap+JoinMapTheorems+SelfHost+SelfHostTheorems+SurfaceMatrix+SurfaceMatrixTheorems+EmitMultScaffold+EmitLinearScaffold+EmitTypesScaffold+EmitProgramScaffold+EmitGraphScaffold+EmitComposeScaffold+EmitPlanScaffold+EmitApplyScaffold+EmitBodyScaffold+EmitErasureScaffold+EmitExtractScaffold+EmitBannerScaffold+KernelSelfApply+KernelSelfApplyTheorems+EmitMult+EmitPlan+EmitApply+EmitBody+KernelEmit+KernelEmitTheorems+ParityMult+ParityMultTheorems+ParityLinear+ParityLinearTheorems+ParityTypes+ParityTypesTheorems+ParityProgram+ParityProgramTheorems+ParityEmit+ParityEmitTheorems+SelfApply+SelfApplyTheorems+EmitLinear+EmitTypes+EmitProgram+EmitGraph+EmitCompose+EmitErasure+EmitExtract+EmitBanner+ProductOutKernel+ProductOutKernelTheorems+BootstrapHonesty+BootstrapHonestyTheorems+ProductPathWriterSurface+ProductPathWriterSurfaceTheorems+ProductPathWriterPathPlan+ProductPathWriterPathPlanTheorems+ProductPathWriterPathExec+ProductPathWriterPathExecTheorems+ProductPathOwnershipInputs+ProductPathOwnershipInputsTheorems+ProductPathPerform+ProductPathPerformTheorems+ProductPathPerformStep+ProductPathPerformStepTheorems+ProductPathReadSsot+ProductPathReadSsotTheorems+ProductPathComposePlan+ProductPathComposePlanTheorems+Capable+CapableTheorems+CapableStepContract+CapableStepContractTheorems+InstallOut+InstallOutTheorems+OfficialPath+OfficialPathTheorems+PerformEvidence+PerformEvidenceTheorems+CapableRead+CapableReadTheorems+CapableCompose+CapableComposeTheorems+CapableFullBar+CapableFullBarTheorems+DualEqWriteCapableGap+DualEqWriteCapableGapTheorems+DualEqWriteClosePath+DualEqWriteClosePathTheorems+DualEqWriteParity+DualEqWriteParityTheorems+OfficialRetire+OfficialRetireTheorems+OwnershipClaimed+OwnershipClaimedTheorems+PerformClaimed+PerformClaimedTheorems+StepContractFull+StepContractFullTheorems+SelfHostComplete+SelfHostCompleteTheorems+OfficialPathAlternate+OfficialPathAlternateTheorems+ProductPathOwnershipRegenerate+ProductPathOwnershipRegenerateTheorems+CapableWriteHcLoad+DualEqWriteLoad+CapableWriteHc+DualEqWriteApi+LlvmHold+LlvmHoldTheorems+CapableRegenerate+CapableRegenerateTheorems+FreestandingEmitLoad+FreestandingEmitLoadScaffold+LakeRetireInventory+HostPackageRoots+FreestandingEmit+ProductPathWriteHc+ProductPathWriteHcTheorems+CompilePathMult+CompilePathLinear+CompilePathTypes+CompilePathProgram+CompilePathGraph+CompilePathCompose+CompilePathPlan+CompilePathApply+CompilePathBody+CompilePathErasure+CompilePathExtract+ProductWireWriteTool+HostTerm+LlvmEmitPath+SubsetFront+FirstSurface+LinearSubsetEmit+TypesSubsetEmit+ProgramSubsetEmit+GraphSubsetEmit+ComposeSubsetEmit+ErasureSubsetEmit+ExtractSubsetEmit+MultSubsetEmit+MultSubsetRebuild+LinearSubsetRebuild+TypesSubsetRebuild+ProgramSubsetRebuild+GraphSubsetRebuild+ComposeSubsetRebuild+ErasureSubsetRebuild+ExtractSubsetRebuild+HostFront+LlvmMultText+HostFrontTheorems+HostCheck+HostGraph+LlvmLinearText+MultFsWriteTool+FrontMultPackage+SubsetPackageJoin+HostGraphTheorems+LlvmTypesText+MultFsDeepen+HostPackageWrite+HostPackageWriteTheorems+LlvmProgramText+LlvmGraphText+LlvmComposeText+SelfApplyFs+SelfApplyFsTheorems+InventoryClose+ProductPathBars+InventoryCloseTheorems+ProductPath+ProductPathTheorems+DualResidual+DualResidualTheorems+ProbeWire+SelfHostBody+ProbeWireTheorems+SelfHostBodyTheorems+SpecProof+SpecProofTheorems"
     "HostImportGraph+HostImportGraphSeeds+HostImportGraphModel+HostImportGraphMods+HostImportGraphModsLater+HostImportGraphLoadOk+HostImportGraphLoadOkLater+HostImportGraphTheorems+HostImportGraphWalk+HostImportGraphWalkLater+HostImportGraphDriver+HostModuleCheck+HostModuleCheckFixtures+HostModuleCheckRequiredDecls+HostModuleCheckRequiredDeclsProduct+HostModuleCheckRequiredDeclsLater+HostModuleCheckFixtureTexts+HostModuleCheckFixtureTextsProduct+HostModuleCheckFixtureTextsLater+HostModuleCheckFixtureTextsSelfHost+HostModuleCheckFixtureTextsEmit+HostModuleCheckSurface+HostModuleCheckMultTerm+HostModuleCheckLinearTerm+HostModuleCheckTypesTerm+HostModuleCheckIrProgramTerm+HostModuleCheckIrGraphTerm+HostModuleCheckHostComposeTerm+HostModuleCheckErasureTerm+HostModuleCheckExtractTerm+HostModuleCheckEmitPlanTerm+HostModuleCheckEmitApplyTerm+HostModuleCheckEmitBodyTerm+HostModuleCheckKernelMultTerm+HostModuleCheckKernelLinearTerm+HostModuleCheckKernelTypesTerm+HostModuleCheckKernelProgramTerm+HostModuleCheckKernelEmitTerm+HostModuleCheckParityMultTerm+HostModuleCheckParityLinearTerm+HostModuleCheckParityTypesTerm+HostModuleCheckParityProgramTerm+HostModuleCheckParityEmitTerm+HostModuleCheckEmitMultScaffoldTerm+HostModuleCheckEmitLinearScaffoldTerm+HostModuleCheckEmitTypesScaffoldTerm+HostModuleCheckEmitProgramScaffoldTerm+HostModuleCheckEmitGraphScaffoldTerm+HostModuleCheckEmitComposeScaffoldTerm+HostModuleCheckEmitErasureScaffoldTerm+HostModuleCheckEmitExtractScaffoldTerm+HostModuleCheckEmitBannerScaffoldTerm+HostModuleCheckKernelSelfApplyTerm+HostModuleCheckProductOutKernelTerm+HostModuleCheckCompilePathTerm+HostModuleCheckJoinMapTerm+HostModuleCheckSelfHostTerm+HostModuleCheckSurfaceMatrixTerm+HostModuleCheckSpecProofTerm+HostModuleCheckDualResidualTerm+HostModuleCheckCompilePathMultTerm+HostModuleCheckCompilePathLinearTerm+HostModuleCheckCompilePathTypesTerm+HostModuleCheckCompilePathProgramTerm+HostModuleCheckCompilePathGraphTerm+HostModuleCheckCompilePathComposeTerm+HostModuleCheckCompilePathErasureTerm+HostModuleCheckCompilePathExtractTerm+HostModuleCheckCompilePathPlanTerm+HostModuleCheckCompilePathApplyTerm+HostModuleCheckCompilePathBodyTerm+HostModuleCheckFirstSurfaceTerm+HostModuleCheckLinearSubsetEmitTerm+HostModuleCheckTypesSubsetEmitTerm+HostModuleCheckProgramSubsetEmitTerm+HostModuleCheckGraphSubsetEmitTerm+HostModuleCheckComposeSubsetEmitTerm+HostModuleCheckErasureSubsetEmitTerm+HostModuleCheckExtractSubsetEmitTerm+HostModuleCheckMultSubsetEmitTerm+HostModuleCheckMultSubsetRebuildTerm+HostModuleCheckLinearSubsetRebuildTerm+HostModuleCheckTypesSubsetRebuildTerm+HostModuleCheckProgramSubsetRebuildTerm+HostModuleCheckGraphSubsetRebuildTerm+HostModuleCheckComposeSubsetRebuildTerm+HostModuleCheckErasureSubsetRebuildTerm+HostModuleCheckExtractSubsetRebuildTerm+HostModuleCheckHostFrontTerm+HostModuleCheckLlvmMultTextTerm+HostModuleCheckHostCheckTerm+HostModuleCheckHostGraphTerm+HostModuleCheckLlvmLinearTextTerm+HostModuleCheckMultFsWriteToolTerm+HostModuleCheckFrontMultPackageTerm+HostModuleCheckSubsetPackageJoinTerm+HostModuleCheckLlvmTypesTextTerm+HostModuleCheckMultFsDeepenTerm+HostModuleCheckHostPackageWriteTerm+HostModuleCheckLlvmProgramTextTerm+HostModuleCheckLlvmGraphTextTerm+HostModuleCheckLlvmComposeTextTerm+HostModuleCheckSelfApplyFsTerm+HostModuleCheckInventoryCloseTerm+HostModuleCheckProductPathBarsTerm+HostModuleCheckProductPathTerm+HostModuleCheckProbeWireTerm+HostModuleCheckSelfHostBodyTerm+HostModuleCheckLoadOkCompilePathUnits+HostModuleCheckLoadOkLaterTerm+HostModuleCheckRealModule+HostModuleCheckMultProof+HostModuleCheckLinearProof+HostModuleCheckTypesProof+HostModuleCheckKernelMultProof+HostModuleCheckKernelLinearProof+HostModuleCheckKernelTypesProof+HostModuleCheckKernelProgramProof+HostModuleCheckKernelEmitProof+HostModuleCheckPackageElab+HostModuleCheckPackageEnv+HostModuleCheckPackageEnvFixtures+HostModuleCheckPackageEnvFixturesU2+HostModuleCheckPackageEnvFixturesS5+HostModuleCheckPackageEnvEvidence+HostModuleCheckCheckers+HostModuleCheckCheckersLater+HostModuleCheckAcceptsGoods+HostModuleCheckAcceptsGoodsTerm+HostModuleCheckAcceptsProof+HostModuleCheckAcceptsLater+HostModuleCheckAccepts+HostModuleCheckSeeds+HostModuleCheckLoadOk+HostModuleCheckDriverIO+HostModuleCheckDriver+HostModuleCheckTheorems+HostModuleCheckSmoke+HostResidualShrink+HostResidualShrinkTermOk+HostResidualShrinkTheorems"
   ] ++ map (s: "${s}-only") termStems ++ map (s: "${s}Theorems-only") proofStems;
-  recipes = [
-    "host-fragment-check-without-lake" "host-graph-without-lake" "host-package-write-without-lake"
-    "host-package-roots-without-lake" "host-import-graph-without-lake" "host-module-check-without-lake"
-    "host-foundation-tools-clean-bootstrap" "host-develop-tools-clean-bootstrap" "host-front-without-lake"
-    "subset-front-without-lake" "front-mult-package-without-lake" "mult-subset-rebuild-without-lake"
-    "first-surface-without-lake" "host-residual-shrink"
-  ];
-  justDir = root + "/just";
-  justEnts = if builtins.pathExists justDir then builtins.readDir justDir else { };
-  justNames = lib.filter (n: justEnts.${n} == "regular" && lib.hasSuffix ".just" n) (builtins.attrNames justEnts);
-  justTexts = map (p: if builtins.pathExists p then builtins.readFile p else "") (
-    [ (root + "/justfile") ] ++ map (n: justDir + "/${n}") justNames);
+  flakeRel = "flake.nix";
+  justfileRel = "justfile";
+  exists = rel: builtins.pathExists (root + "/${rel}");
+  flakeContent = if exists flakeRel then builtins.readFile (root + "/${flakeRel}") else "";
+  justfileContent = if exists justfileRel then builtins.readFile (root + "/${justfileRel}") else "";
+  flakeChecks = [ "host-residual-shrink" "systems-host-presence" ];
+  justRecipes = [ "check-remote-one" ];
+  checkPresent = name: has "${name} =" flakeContent;
   recipePresent = name:
-    lib.any (text: lib.any (line: lib.hasPrefix "${name}:" line) (lib.splitString "\n" text)) justTexts;
+    lib.any (line:
+      lib.hasPrefix "${name}:" line || lib.hasPrefix "${name} " line
+    ) (lib.splitString "\n" justfileContent);
   keep = cond: msg: if cond then [ ] else [ msg ];
   when = rows: if allExist then rows else [ ];
   tokenViolations = when (lib.concatMap (tok: keep (inPair (has tok)) (builtins.head (absent pairRel "missing token ${tok}"))) tokens);
@@ -127,7 +127,10 @@ let
   banViolations = when (
     (lib.concatMap (p: keep (!inPair (boolIs p.name p.value)) (builtins.head (absent pairRel "forge ban def ${p.name} Bool := ${p.value}"))) pairBans)
     ++ (lib.concatMap (p: keep (!boolIs p.name p.value dual.content) (builtins.head (absent dual.rel "forge ban def ${p.name} Bool := ${p.value}"))) dualBans));
-  recipeViolations = when (lib.concatMap (name: keep (recipePresent name) "just ${name}: missing recipe name") recipes);
+  recipeViolations = when (
+    (lib.concatMap (name: keep (checkPresent name) "flake.nix: missing check ${name}") flakeChecks)
+    ++ (lib.concatMap (name: keep (recipePresent name) "just ${name}: missing recipe name") justRecipes)
+  );
   missing = lib.concatMap (f: if f.exists then [ ] else absent f.rel "missing file") files;
   passedToken = if allExist then lib.filter (tok: inPair (has tok)) tokens else [ ];
   passedTrue = if allExist then lib.filter (n: inPair (boolIs n "true")) trueNames else [ ];
@@ -136,9 +139,10 @@ let
   passedDefined = if allExist then lib.filter (n: inPair (boolDefined n)) definedNames else [ ];
   passedNear = if allExist && inPair (nearEmpty nearName) then [ nearName ] else [ ];
   passedDual = if allExist then lib.filter (p: boolIs p.name p.value dual.content) dualBools else [ ];
-  passedRecipe = if allExist then lib.filter recipePresent recipes else [ ];
-  checked = builtins.length (passedToken ++ passedTrue ++ passedFalse ++ passedString ++ passedDefined ++ passedNear ++ passedDual ++ passedRecipe);
-  expect = builtins.length tokens + builtins.length trueNames + builtins.length falseNames + builtins.length stringPins + builtins.length definedNames + 1 + builtins.length dualBools + builtins.length recipes;
+  passedFlake = if allExist then lib.filter checkPresent flakeChecks else [ ];
+  passedRecipe = if allExist then lib.filter recipePresent justRecipes else [ ];
+  checked = builtins.length (passedToken ++ passedTrue ++ passedFalse ++ passedString ++ passedDefined ++ passedNear ++ passedDual ++ passedFlake ++ passedRecipe);
+  expect = builtins.length tokens + builtins.length trueNames + builtins.length falseNames + builtins.length stringPins + builtins.length definedNames + 1 + builtins.length dualBools + builtins.length flakeChecks + builtins.length justRecipes;
   violations = missing ++ tokenViolations ++ trueViolations ++ falseViolations ++ stringViolations ++ definedViolations ++ nearViolations ++ dualViolations ++ banViolations ++ recipeViolations;
   ok = violations == [ ] && checked == expect;
   summary = if ok then "host-residual-shrink: check passed; count is ${toString expect}" else "host-residual-shrink: check failed; violation count is ${toString (builtins.length violations)}";

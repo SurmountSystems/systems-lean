@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Unlicense
-# LLVM Graph SSA lower partial: Lean module + Main + just recipe +
-# generator-owned out/llvm-ir/slake_graph_ssa.ll. Local unlock pin false;
+# LLVM Graph SSA lower partial: dest Lean + dest IR
+# out/llvm-ir/slake_graph_ssa.ll. Local unlock pin false;
 # living hold unlock true (hold.nix). Full backend claim stays false.
 # Graph-band SSA-shaped IR only (block labels + phi + ordered edge defs).
 # Greppable: HOST-LLVM-GRAPH-SSA, SLAKE_LLVM_GRAPH_SSA_V0, SSA-SHAPED.
@@ -91,14 +91,6 @@
         "llvmUnlocked"
         "Not production LLVM backend"
         "Not full CFG/dominance"
-      ];
-    }
-    {
-      rel = "just/llvm.just";
-      all = [
-        "llvm-graph-ssa:"
-        "HOST-LLVM-GRAPH-SSA"
-        "SLAKE_LLVM_GRAPH_SSA_V0"
       ];
     }
   ];

@@ -14,7 +14,6 @@
     "out/llvm-ir/slake_mult.ll"
     "out/llvm-ir/slake_mult_ssa.ll"
     "src/systems/SystemsLean/Mult.lean"
-    "just/llvm.just"
   ];
 
   contentSpecs = [
@@ -72,17 +71,6 @@
         "MULT-0"
         "MULT-1"
         "MULT-OMEGA"
-      ];
-    }
-    {
-      rel = "just/llvm.just";
-      all = [
-        "mult-link-readiness:"
-        "HOST-MULT-LINK-READINESS"
-        "SLAKE_MULT_LINK_READINESS_V0"
-        "not Rust-native link success"
-        "not full Graph layout"
-        "not full interop"
       ];
     }
   ];

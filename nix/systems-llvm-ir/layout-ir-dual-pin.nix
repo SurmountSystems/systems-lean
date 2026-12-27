@@ -13,7 +13,6 @@
     "doc/dev/research/layout-size-align-fixture-2026-08-03.md"
     "out/llvm-ir/slake_mult.ll"
     "src/systems/SystemsLean/Mult.lean"
-    "just/llvm.just"
   ];
 
   contentSpecs = [
@@ -50,16 +49,6 @@
         "MULT-1"
         "MULT-OMEGA"
         "def name"
-      ];
-    }
-    {
-      rel = "just/llvm.just";
-      all = [
-        "layout-ir-dual-pin:"
-        "HOST-LAYOUT-IR-TAG-DUAL-PIN"
-        "SLAKE_LAYOUT_IR_TAG_DUAL_PIN_V0"
-        "not Rust-native link"
-        "not full Graph/Program layout"
       ];
     }
   ];

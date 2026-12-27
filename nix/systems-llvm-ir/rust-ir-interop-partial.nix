@@ -20,7 +20,6 @@
     "src/systems/SystemsLean/TypesForeignLink.lean"
     "src/systems/SystemsLean/ProgramForeignLink.lean"
     "src/systems/SystemsLean/GraphForeignLink.lean"
-    "just/llvm.just"
   ];
 
   contentSpecs = [
@@ -77,17 +76,6 @@
         "RUST-IR-INTEROP"
         "rust-ir-interop-partial"
         "RustIrInterop"
-      ];
-    }
-    {
-      rel = "just/llvm.just";
-      all = [
-        "rust-ir-interop-partial:"
-        "HOST-RUST-IR-INTEROP"
-        "SLAKE_RUST_IR_INTEROP_PARTIAL_V0"
-        "RUST-IR-INTEROP"
-        "RUST-SYSTEMS-LEAN-CORRESPONDENCE"
-        "not full backend"
       ];
     }
   ];

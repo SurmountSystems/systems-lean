@@ -17,11 +17,16 @@
   - Not FullHostElaborateRemains. Not package typecheck. Not OccupancyProbe.
   - Not freestanding residual free. Not PROVABLY. Not llvm unlock.
 
+  Cite /home/hunter/Projects/surmount/specs/0002_Systems_Lean.lean
+  Clause 3.20 Fault, Clause 3.21 Step. EnvState is the env triple.
+  Step is the operational relation. This file does not restate the
+  specification encoding.
+
   Greppable: SYSTEMS_LEAN_HOST, HOST-KERNEL, SLAKE_HOST_KERNEL,
   SLAKE_HOST_KERNEL_V0, KERNEL-CHECK, kernelCheck, kernelCheckMultFixture,
   kernelRejectIllTypedName, kernelRejectIllTypedIsValid, kernelRejectIllTypedApp,
   hostKernelReady, UNIT_SURFACE host surface, MULT-0, MULT-1, MULT-OMEGA.
-  slakeChecker, slakeCheckerAccepts.
+  slakeChecker, slakeCheckerAccepts, EnvState, Step, Fault.
   Module: SystemsLean.HostKernel
   Red/green: just systems-host; lake build SystemsLean.HostKernel when on
   surmount-1. Not Lake GREEN. Not surmount-1 package typecheck GREEN.
@@ -472,11 +477,17 @@ def addCtors (env : Env) (ty : HostType) : List CtorDecl -> Env
   | [] => env
   | c :: rest => addCtors ((c.name.raw, ty) :: env) ty rest
 
-/-- One kernel step: type env, definition env, structure env. -/
-abbrev Step := Prod Env (Prod DefEnv Structs)
+/-- Env triple (type env, definition env, structure env). Not Step. -/
+structure EnvState where
+  env : Env
+  defs : DefEnv
+  ss : Structs
 
-def okStep (env : Env) (defs : DefEnv) (ss : Structs) : Option Step :=
-  some (env, defs, ss)
+def okStep (env : Env) (defs : DefEnv) (ss : Structs) : Option EnvState :=
+  some { env := env, defs := defs, ss := ss }
+
+def emptyEnvState : EnvState :=
+  { env := [], defs := [], ss := [] }
 
 def consDef (nm binder : String) (body : Term) (defs : DefEnv) : DefEnv :=
   (nm, { binder := binder, body := body }) :: defs
@@ -486,9 +497,9 @@ def firstBinder (bs : List (Prod Name HostType)) : String :=
   | (nm, _) :: _ => nm.raw
   | [] => ""
 
-/-- Check one command. Mult import carries definition bodies. -/
+/-- Check one command. Mult import carries definition bodies. Typer decision. -/
 def checkCmdN (fuel : Nat) (env : Env) (defs : DefEnv) (ss : Structs) :
-    Cmd -> Option Step
+    Cmd -> Option EnvState
   | Cmd.importModule x =>
     if x.raw == "SystemsLean.Mult" then
       okStep (seedMult env) (multDefEnv ++ defs) ss
@@ -536,10 +547,10 @@ def kernelCheckD (fuel : Nat) (env : Env) (defs : DefEnv) (ss : Structs) :
   | c :: rest =>
     match checkCmdN fuel env defs ss c with
     | none => false
-    | some (env2, defs2, ss2) =>
+    | some st =>
       match fuel with
       | 0 => false
-      | Nat.succ n => kernelCheckD n env2 defs2 ss2 rest
+      | Nat.succ n => kernelCheckD n st.env st.defs st.ss rest
 termination_by fuel
 
 /-- Fold commands. Greppable: kernelCheck. Definition env starts empty.
@@ -765,15 +776,99 @@ def kernelFailGo (fuel : Nat) (env : Env) (defs : DefEnv) (ss : Structs) :
   | c :: rest =>
     match checkCmdN fuel env defs ss c with
     | none => some (cmdLabel c)
-    | some (env2, defs2, ss2) =>
+    | some st =>
       match fuel with
       | 0 => some (cmdLabel c)
-      | Nat.succ n => kernelFailGo n env2 defs2 ss2 rest
+      | Nat.succ n => kernelFailGo n st.env st.defs st.ss rest
 termination_by fuel
 
 /-- Failing command, or ill-formed. none means the checker accepts. -/
 def kernelFailAt (m : Module) : Option String :=
   if isWellFormed m then kernelFailGo kernelFuel [] [] [] m.commands
   else some "ill-formed"
+
+/-- Illegal state of Step. Cite Clause 3.20. Reject is not Fault. -/
+inductive Fault where
+  | illegal
+  deriving DecidableEq, Repr
+
+/-- Operational configuration. Not the env triple. Cite Clause 3.21. -/
+inductive Config where
+  | go (st : EnvState) (rest : List Cmd)
+  | done (st : EnvState)
+  | fault (f : Fault)
+
+def isFault : Config -> Bool
+  | Config.fault _ => true
+  | Config.go _ _ => false
+  | Config.done _ => false
+
+/-- One operational step. checkCmdN stays the typer. reduceN evaluates. -/
+def stepFn : Config -> Config
+  | Config.fault f => Config.fault f
+  | Config.done st => Config.done st
+  | Config.go st [] => Config.done st
+  | Config.go st (c :: rest) =>
+    match checkCmdN kernelFuel st.env st.defs st.ss c with
+    | none => Config.fault Fault.illegal
+    | some st2 =>
+      if evalInStep st2.defs c then
+        Config.go st2 rest
+      else
+        Config.fault Fault.illegal
+
+/-- Step is the operational relation. Cite Clause 3.21. Not EnvState. -/
+def Step (before after : Config) : Prop :=
+  after = stepFn before
+
+/-- Multi-step execution. Same fuel walk as kernelCheckD. -/
+def execGo (fuel : Nat) (st : EnvState) : List Cmd -> Config
+  | [] => Config.done st
+  | c :: rest =>
+    match checkCmdN fuel st.env st.defs st.ss c with
+    | none => Config.fault Fault.illegal
+    | some st2 =>
+      match fuel with
+      | 0 => Config.fault Fault.illegal
+      | Nat.succ n =>
+        if evalInStep st2.defs c then
+          execGo n st2 rest
+        else
+          Config.fault Fault.illegal
+
+def execModule (m : Module) : Config :=
+  execGo kernelFuel emptyEnvState m.commands
+
+def reachesFault (m : Module) : Prop :=
+  isFault (execModule m) = true
+
+theorem execGo_isFault_eq (fuel : Nat) (st : EnvState) (cmds : List Cmd) :
+    isFault (execGo fuel st cmds) =
+      !(kernelCheckD fuel st.env st.defs st.ss cmds) := by
+  induction cmds generalizing fuel st with
+  | nil =>
+    simp [execGo, kernelCheckD, isFault]
+  | cons c rest ih =>
+    simp [execGo, kernelCheckD]
+    cases checkCmdN fuel st.env st.defs st.ss c with
+    | none =>
+      simp [isFault]
+    | some st2 =>
+      cases fuel with
+      | zero =>
+        simp [isFault]
+      | succ n =>
+        simp [evalInStep_true]
+        exact ih n st2
+
+theorem kernelCheck_implies_not_fault (m : Module) :
+    kernelCheck m = true -> isFault (execModule m) = false := by
+  intro h
+  unfold kernelCheck kernelCheckN execModule at *
+  have eq := execGo_isFault_eq kernelFuel emptyEnvState m.commands
+  cases hw : isWellFormed m
+  · simp [hw] at h
+  · simp [hw] at h
+    simpa [h, emptyEnvState] using eq
 
 end SystemsLean.HostKernel

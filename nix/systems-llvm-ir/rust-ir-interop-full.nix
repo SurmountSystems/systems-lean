@@ -16,7 +16,6 @@
     "src/systems/SystemsLean/TypesForeignLink.lean"
     "src/systems/SystemsLean/ProgramForeignLink.lean"
     "src/systems/SystemsLean/GraphForeignLink.lean"
-    "just/llvm.just"
   ];
 
   contentSpecs = [
@@ -62,16 +61,6 @@
         "RUST-IR-INTEROP-FULL"
         "rust-ir-interop-full"
         "rustIrInteropFullClaimed"
-      ];
-    }
-    {
-      rel = "just/llvm.just";
-      all = [
-        "rust-ir-interop-full:"
-        "SLAKE_RUST_IR_INTEROP_FULL_V0"
-        "RUST-IR-INTEROP-FULL"
-        "MULTI-BAND-JOINT-CONSUMER"
-        "not full backend"
       ];
     }
   ];

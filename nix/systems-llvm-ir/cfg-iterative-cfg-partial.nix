@@ -11,7 +11,6 @@
     "src/systems/SystemsLean/LlvmCfgGeneral.lean"
     "src/systems/SystemsLean/LlvmCfgHonesty.lean"
     "src/systems/SystemsLean/LlvmCfgFixture.lean"
-    "just/llvm.just"
   ];
 
   contentSpecs = [
@@ -79,18 +78,6 @@
         "justRecipeIterativeCfgConstructionPartial"
       ];
       forbidden = [ ];
-    }
-    {
-      rel = "just/llvm.just";
-      all = [
-        "iterative-cfg-construction-partial:"
-        "ITERATIVE-CFG-CONSTRUCTION-PARTIAL"
-        "ITERATIVE-CFG"
-        "iterativeCfgConstructionPartial"
-        "not production opt"
-        "not full dominance"
-        "fixture tip fullBackend"
-      ];
     }
   ];
 }

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Unlicense
-# LLVM Types SSA lower partial: Lean module + Main + just recipe +
-# generator-owned out/llvm-ir/slake_types_ssa.ll. Local unlock pin false;
+# LLVM Types SSA lower partial: dest Lean + dest IR
+# out/llvm-ir/slake_types_ssa.ll. Local unlock pin false;
 # living hold unlock true (hold.nix). Full backend claim stays false.
 # Types-band SSA-shaped IR only (block labels + phi + ordered kernel defs).
 # Greppable: HOST-LLVM-TYPES-SSA, SLAKE_LLVM_TYPES_SSA_V0, SSA-SHAPED.
@@ -88,14 +88,6 @@
         "llvmUnlocked"
         "Not production LLVM backend"
         "Not full CFG/dominance"
-      ];
-    }
-    {
-      rel = "just/llvm.just";
-      all = [
-        "llvm-types-ssa:"
-        "HOST-LLVM-TYPES-SSA"
-        "SLAKE_LLVM_TYPES_SSA_V0"
       ];
     }
   ];

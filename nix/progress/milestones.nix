@@ -223,12 +223,12 @@
     weight = 0;
     stream = "systems";
     phase = "release";
-    # Living tip: PROVABLY true (matrix in just check). Weight stays 0 so totals
+    # Living tip: PROVABLY true (flake check systems-emit-wire). Weight stays 0 so totals
     # stay freestanding-wire focused; row is honesty not a second percent ladder.
     done =
-      exists "just/compcert.just"
-      && fileContains "just/compcert.just" "product-compcert-matrix";
-    note = "PROVABLY claimed true; product-compcert-matrix in just check (not weaker dogfood alone)";
+      exists "flake.nix"
+      && fileContains "flake.nix" "systems-emit-wire";
+    note = "PROVABLY claimed true; leftover just/compcert.just alias retired; flake check systems-emit-wire";
   }
   {
     id = "llvm_path";

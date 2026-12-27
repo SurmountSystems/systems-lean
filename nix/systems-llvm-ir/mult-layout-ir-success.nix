@@ -15,7 +15,6 @@
     "out/llvm-ir/slake_mult.ll"
     "out/llvm-ir/slake_mult_ssa.ll"
     "src/systems/SystemsLean/Mult.lean"
-    "just/llvm.just"
   ];
 
   contentSpecs = [
@@ -80,18 +79,6 @@
         "MULT-0"
         "MULT-1"
         "MULT-OMEGA"
-      ];
-    }
-    {
-      rel = "just/llvm.just";
-      all = [
-        "mult-layout-ir-success:"
-        "HOST-MULT-LAYOUT-IR-SUCCESS"
-        "SLAKE_MULT_LAYOUT_IR_SUCCESS_V0"
-        "MULT-LAYOUT-IR-CONSUMER-SUCCESS-PARTIAL"
-        "not Rust-native link success"
-        "not full Graph layout"
-        "not full interop"
       ];
     }
   ];

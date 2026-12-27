@@ -634,10 +634,10 @@ rec {
   productPathPerformGreen = productPathPerformViolations == [ ];
 
   # SELF-HOST-PRODUCT-PATH-PERFORM-STEP / first perform step (partial B10):
-  # Lake-free install-only entrypoint (just install-freestanding-c-out). Host pin
-  # productPathPerformInstallLakeFreeEntrypointClaimed true + step partial ready;
+  # Lake-free install-only entrypoint is just build (nix run .#product-wire-write).
+  # Host pin productPathPerformInstallLakeFreeEntrypointClaimed true + step partial ready;
   # freestanding perform claimed false; DependsOnLake true for read/compose/write.
-  # Structural: extract install-freestanding-c-out recipe body (indented lines) and
+  # Structural: extract the justfile build recipe body (indented lines) and
   # forbid command lines that start with lake build / lake exe (not prose echo).
   # When release present, B9 perform gap green. Complete false.
   # Dual-pin thin batch 9: historical Ok/stage/moduleCite/recipe/gap path strings
@@ -719,11 +719,11 @@ rec {
         if installRecipe == null then
           null
         else
-          extractJustRecipeBody installRecipe "install-freestanding-c-out";
+          extractJustRecipeBody installRecipe "build";
       lakeCmdViolations =
         if installBodyLines == null then
           [
-            "SELF-HOST-PRODUCT-PATH-PERFORM-STEP: justfile: missing install-freestanding-c-out recipe body"
+            "SELF-HOST-PRODUCT-PATH-PERFORM-STEP: justfile: missing build recipe body"
           ]
         else
           lib.concatMap (
@@ -735,7 +735,7 @@ rec {
               pref:
               if lib.hasPrefix pref t then
                 [
-                  "SELF-HOST-PRODUCT-PATH-PERFORM-STEP: install-freestanding-c-out body forbids command starting with '${pref}'"
+                  "SELF-HOST-PRODUCT-PATH-PERFORM-STEP: build body forbids command starting with '${pref}'"
                 ]
               else
                 [ ]

@@ -20,7 +20,6 @@ requiredFiles = [
   "src/systems/Extract.slake"
   "src/systems/lakefile.lean"
   "src/systems/host-tools-inventory.md"
-  "just/first-host-tool.just"
   "src/systems/lean-toolchain"
   "src/systems/lake-manifest.json"
   "src/systems/SystemsLean.lean"

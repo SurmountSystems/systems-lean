@@ -12,7 +12,6 @@
     "src/systems/SystemsLean/LlvmCfgUnitProduction.lean"
     "src/systems/SystemsLean/LlvmCfgHonesty.lean"
     "out/llvm-ir/slake_types_ssa.ll"
-    "just/llvm.just"
   ];
 
   contentSpecs = [
@@ -72,19 +71,6 @@
         "Not full CFG/dominance"
         "SSA-SHAPED"
         "FAIL-CLOSED-UNKNOWN-KIND"
-      ];
-    }
-    {
-      rel = "just/llvm.just";
-      all = [
-        "types-cfg-production-deepen:"
-        "TYPES-CFG-PRODUCTION-DEEPEN"
-        "MULTI-UNIT-CFG-PRODUCTION-DEEPEN-TYPES"
-        "fixture tip fullBackend"
-        "not production opt"
-        "not full dominance"
-        "TYPES-MERGE-PHI-PREDS-FOUR"
-        "TYPES-SSA-CFG-DUAL-PIN"
       ];
     }
   ];

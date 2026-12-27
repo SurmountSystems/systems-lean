@@ -20,7 +20,6 @@
     "src/systems/emit/slake_types_subset.h"
     "out/llvm-ir/slake_types.ll"
     "out/llvm-ir/slake_types_ssa.ll"
-    "just/llvm.just"
   ];
 
   contentSpecs = [
@@ -131,18 +130,6 @@
         "ofKindTag?"
         "isValidKindTag"
         "NodeKind"
-      ];
-    }
-    {
-      rel = "just/llvm.just";
-      all = [
-        "types-foreign-link-success:"
-        "HOST-TYPES-FOREIGN-LINK"
-        "SLAKE_TYPES_FOREIGN_LINK_SUCCESS_V0"
-        "TYPES-FOREIGN-LINK-SUCCESS"
-        "TYPES-FOREIGN-DUAL-AGREEMENT"
-        "not Program foreign link"
-        "not full backend"
       ];
     }
   ];

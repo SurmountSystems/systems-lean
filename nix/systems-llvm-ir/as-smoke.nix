@@ -1,37 +1,22 @@
 # SPDX-License-Identifier: Unlicense
-# Optional llvm-as smoke (Track 2e): honesty-only pure Nix presence for the
-# just recipe. Does not require the llvm-as binary. Does not shell out.
-# Execution is thin just process glue (skip-if-missing / RED when present).
-# Greppable: HOST-LLVM-AS-SMOKE, SLAKE_LLVM_AS_SMOKE_V0, llvm-as-smoke.
+# Optional llvm-as smoke: dest IR presence (checks.systems-llvm-ir-presence).
+# Does not require the llvm-as binary. Does not shell out.
+# Dest mill is dest IR + Lean. Does not grep just recipe names.
 {
   requiredFiles = [
-    "just/llvm.just"
+    "out/llvm-ir/slake_compose.ll"
+    "out/llvm-ir/slake_mult.ll"
+    "out/llvm-ir/slake_linear.ll"
+    "out/llvm-ir/slake_types.ll"
+    "out/llvm-ir/slake_program.ll"
+    "out/llvm-ir/slake_graph.ll"
+    "out/llvm-ir/slake_compose_ssa.ll"
+    "out/llvm-ir/slake_mult_ssa.ll"
+    "out/llvm-ir/slake_linear_ssa.ll"
+    "out/llvm-ir/slake_types_ssa.ll"
+    "out/llvm-ir/slake_program_ssa.ll"
+    "out/llvm-ir/slake_graph_ssa.ll"
   ];
 
-  contentSpecs = [
-    {
-      rel = "just/llvm.just";
-      all = [
-        "llvm-as-smoke:"
-        "HOST-LLVM-AS-SMOKE"
-        "SLAKE_LLVM_AS_SMOKE_V0"
-        "command -v llvm-as"
-        "skip llvm-as-smoke"
-        "skip-if-missing"
-        "not production backend"
-        "slake_compose.ll"
-        "slake_mult.ll"
-        "slake_linear.ll"
-        "slake_types.ll"
-        "slake_program.ll"
-        "slake_graph.ll"
-        "slake_compose_ssa.ll"
-        "slake_mult_ssa.ll"
-        "slake_linear_ssa.ll"
-        "slake_types_ssa.ll"
-        "slake_program_ssa.ll"
-        "slake_graph_ssa.ll"
-      ];
-    }
-  ];
+  contentSpecs = [ ];
 }

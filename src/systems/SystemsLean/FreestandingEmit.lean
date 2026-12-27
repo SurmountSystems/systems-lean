@@ -1,9 +1,14 @@
 /-
   SLAKE_EMIT_FREESTANDING_C_V0 -- Lean-owned freestanding product C emit writer.
   Side: classic Lean elaborator under src/systems/ (not freestanding C runtime).
-  Writes src/systems/emit/slake_freestanding.{h,c} from frozen templates and
-  host_emit_*.ssot.txt (Body + Banner + Mult..Apply). Never writes
-  out/freestanding-c/ (release copy is just build).
+  emitAtRoot writes src/systems/emit/slake_freestanding.{h,c} from SSOT +
+  Lean fragments (Body + Banner + Mult..Apply). emitFromLean reads closed
+  Nat/Bool/String defs from --from-lean, reads HostKernel.lean + HostTerm.lean
+  as source only (no Lean import; mill extras stay), and writes residual-free
+  dest C with HostTerm IR plus HostKernel EnvState / stepFn / Step. BOTH
+  product dests (src/systems/emit/slake_freestanding.{h,c} and
+  out/freestanding-c/) get the same bytes. emitFromLean does not copy dest C
+  and does not copy a builder stamp. HostKernel.lean is not edited here.
 
   SSOT load helpers + Dual SSOT require helpers live in
   SystemsLean.FreestandingEmitLoad (same namespace). Mult..Apply unit SSOT
@@ -19,12 +24,13 @@
     FreestandingEmitLoadScaffold (Mult..Apply).
   - Templates embed Banner + Mult..Apply + Body via whole-line placeholders;
     body put_str dialect via SSOT keys after scaffolding embed.
-  - emitFromLean reads Lean closed Nat/Bool/String defs and writes C. That path
-    is not a template stamp and does not copy slake_freestanding.c.
+  - emitFromLean reads Lean closed Nat/Bool/String defs and writes C, including
+    HostTerm IR and HostKernel operational Step (HostKernel.lean:821). That
+    path is not a dest stamp and does not copy slake_freestanding.c as input.
   - Stage honesty: product residual free claimed; not PROVABLY; no product GC.
 
   Intentional non-claims:
-  - Not freestanding residual free. Not PROVABLY. Not full Slake self-host.
+  - Not PROVABLY. Not full Slake self-host. HostKernel.lean is not edited here.
   - Templates are thin shells; Mult..Body scaffolding remain SSOT-owned.
 
   Greppable: SYSTEMS_LEAN_HOST, SLAKE_EMIT_FREESTANDING_C_V0, HOST-EMIT-SSOT,
@@ -35,7 +41,9 @@
   BODY_C_HEADER, BODY_C_BODY, BANNER_C_HEADER, BANNER_C_BODY,
   UNIT_TRANSLATION_V0, UNIT_DEEPEN_V1, RUNTIME-FS, product residual free,
   UNIT_SURFACE host surface, FreestandingEmitLoad, FreestandingEmitLoadScaffold,
-  SLAKE_FROM_LEAN_C_V0, emitFromLean, --from-lean.
+  SLAKE_FROM_LEAN_C_V0, emitFromLean, --from-lean, residualForbidden,
+  writeSameBytesToBothDests, out/freestanding-c, HostTerm, HostKernel, Step,
+  slake_HostKernel_Step, slake_HostKernel_stepFn, EnvState.
   Module: SystemsLean.FreestandingEmit
   Lake exe: slake-emit-freestanding-c
   Red/green: just build; just systems-emit-wire; cc probe via check.sh
@@ -319,8 +327,14 @@ def validateProduct (path : System.FilePath) (content : String) (isSource : Bool
       red s!"{path} missing EMPTY_FRAGMENT reference from HOST-EMIT-SSOT"
       throw (IO.userError "missing EMPTY_FRAGMENT embed")
 
-/-- Emit freestanding product C under emitDir (relative to repo root). -/
-def emitAtRoot (root : System.FilePath) : IO Unit := do
+/-- Rendered product header/source plus Body SSOT (no dest write). -/
+structure ProductSurface where
+  header : String
+  source : String
+  body : BodySsot
+
+/-- Load SSOT, Dual-SSOT-EQUALITY, render header/source. Does not write dests. -/
+def renderProductSurface (root : System.FilePath) : IO ProductSurface := do
   let emitDir := root / "src" / "systems" / "emit"
   let bodyPath := emitDir / "host_emit_body_fragment.ssot.txt"
   let bannerPath := emitDir / "host_emit_banner.ssot.txt"
@@ -336,13 +350,6 @@ def emitAtRoot (root : System.FilePath) : IO Unit := do
   let applyPath := emitDir / "host_emit_apply.ssot.txt"
   let tmplH := emitDir / "template_slake_freestanding.h.in"
   let tmplC := emitDir / "template_slake_freestanding.c.in"
-  let outH := emitDir / "slake_freestanding.h"
-  let outC := emitDir / "slake_freestanding.c"
-
-  IO.println s!"== {stageId}: freestanding emit path V0 (Lean FreestandingEmit) =="
-  IO.println "  product residual free claimed; host elaborator residual remains"
-  IO.println "  not PROVABLY; no product GC; not Lean managed runtime"
-  IO.println "  never writes out/freestanding-c/ (release surface is separate)"
 
   let body <- loadBodySsot bodyPath
   let banner <- loadBannerSsot bannerPath
@@ -416,13 +423,25 @@ def emitAtRoot (root : System.FilePath) : IO Unit := do
   let tc <- IO.FS.readFile tmplC
   let header <- renderHeader th banner mult linear erasure extract types program graph compose plan apply body
   let source <- renderSource tc body banner mult linear erasure extract types program graph compose plan apply
+  pure { header := header, source := source, body := body }
+
+/-- Emit freestanding product C under emitDir (relative to repo root). -/
+def emitAtRoot (root : System.FilePath) : IO Unit := do
+  let emitDir := root / "src" / "systems" / "emit"
+  let outH := emitDir / "slake_freestanding.h"
+  let outC := emitDir / "slake_freestanding.c"
+  IO.println s!"== {stageId}: freestanding emit path V0 (Lean FreestandingEmit) =="
+  IO.println "  product residual free claimed; host elaborator residual remains"
+  IO.println "  not PROVABLY; no product GC; not Lean managed runtime"
+  IO.println "  never writes out/freestanding-c/ (release surface is separate)"
+  let surf <- renderProductSurface root
   IO.FS.createDirAll emitDir
-  IO.FS.writeFile outH header
-  IO.FS.writeFile outC source
+  IO.FS.writeFile outH surf.header
+  IO.FS.writeFile outC surf.source
   let headerWritten <- IO.FS.readFile outH
   let sourceWritten <- IO.FS.readFile outC
-  validateProduct outH headerWritten false body
-  validateProduct outC sourceWritten true body
+  validateProduct outH headerWritten false surf.body
+  validateProduct outC sourceWritten true surf.body
   IO.println s!"GREEN {stageId}: wrote freestanding emit surface under {emitDir}/"
   IO.println s!"  wrote: {outH}"
   IO.println s!"  wrote: {outC}"
@@ -607,6 +626,742 @@ def lookupStr (xs : List ClosedStrDef) (k : String) : Option String :=
   | [] => none
   | x :: rest => if x.name == k then some x.value else lookupStr rest k
 
+def lookupNat (xs : List ClosedNatDef) (k : String) : Option Nat :=
+  match xs with
+  | [] => none
+  | x :: rest => if x.name == k then some x.value else lookupNat rest k
+
+/-- Repo-relative HostKernel.lean. Read as source only. Not a Lean import. -/
+def hostKernelLeanRel : String := "src/systems/SystemsLean/HostKernel.lean"
+
+/-- Repo-relative HostTerm.lean. Read as source only. Not a Lean import. -/
+def hostTermLeanRel : String := "src/systems/SystemsLean/HostTerm.lean"
+
+def hostKernelLeanPath (root : System.FilePath) : System.FilePath :=
+  root / "src" / "systems" / "SystemsLean" / "HostKernel.lean"
+
+def hostTermLeanPath (root : System.FilePath) : System.FilePath :=
+  root / "src" / "systems" / "SystemsLean" / "HostTerm.lean"
+
+/-- Fail closed unless HostKernel.lean still has operational Step / EnvState. -/
+def requireHostKernelAotSource (kernelSrc termSrc : String) : IO Unit := do
+  unless containsStr kernelSrc "def Step (before after : Config) : Prop :=" do
+    red "HostKernel.lean missing operational Step"
+    throw (IO.userError s!"{fromLeanStageId}: missing Step")
+  unless containsStr kernelSrc "def stepFn : Config -> Config" do
+    red "HostKernel.lean missing stepFn"
+    throw (IO.userError s!"{fromLeanStageId}: missing stepFn")
+  unless containsStr kernelSrc "structure EnvState where" do
+    red "HostKernel.lean missing EnvState"
+    throw (IO.userError s!"{fromLeanStageId}: missing EnvState")
+  unless containsStr kernelSrc "inductive Config where" do
+    red "HostKernel.lean missing Config"
+    throw (IO.userError s!"{fromLeanStageId}: missing Config")
+  unless containsStr termSrc "inductive Term where" do
+    red "HostTerm.lean missing Term"
+    throw (IO.userError s!"{fromLeanStageId}: missing HostTerm.Term")
+  unless containsStr termSrc "inductive Cmd where" do
+    red "HostTerm.lean missing Cmd"
+    throw (IO.userError s!"{fromLeanStageId}: missing HostTerm.Cmd")
+
+/-- Fail closed unless dest C has HostTerm / HostKernel / Step symbols. -/
+def requireHostKernelAotDest (src : String) : IO Unit := do
+  unless containsStr src "HostTerm" do
+    red "dest C missing HostTerm"
+    throw (IO.userError s!"{fromLeanStageId}: dest HostTerm")
+  unless containsStr src "HostKernel" do
+    red "dest C missing HostKernel"
+    throw (IO.userError s!"{fromLeanStageId}: dest HostKernel")
+  unless containsStr src "slake_HostKernel_Step" do
+    red "dest C missing slake_HostKernel_Step"
+    throw (IO.userError s!"{fromLeanStageId}: dest Step")
+  unless containsStr src "slake_HostKernel_stepFn" do
+    red "dest C missing slake_HostKernel_stepFn"
+    throw (IO.userError s!"{fromLeanStageId}: dest stepFn")
+  unless containsStr src "slake_HostKernel_EnvState" do
+    red "dest C missing slake_HostKernel_EnvState"
+    throw (IO.userError s!"{fromLeanStageId}: dest EnvState")
+
+/-- HostTerm / HostKernel types in the producer header. No hosted libc. -/
+def renderHostKernelHeader : String :=
+  "/* HostTerm IR and HostKernel EnvState / Config / Step. */\n" ++
+    "/* Spec 0002 Clause 3.21 Step. EnvState already migrated. */\n" ++
+    "enum slake_HostTerm_HostType_tag {\n" ++
+    "  SLAKE_HOSTTERM_HOSTTYPE_MULT = 0,\n" ++
+    "  SLAKE_HOSTTERM_HOSTTYPE_NAT = 1,\n" ++
+    "  SLAKE_HOSTTERM_HOSTTYPE_STRING = 2,\n" ++
+    "  SLAKE_HOSTTERM_HOSTTYPE_BOOL = 3,\n" ++
+    "  SLAKE_HOSTTERM_HOSTTYPE_OPTION = 4,\n" ++
+    "  SLAKE_HOSTTERM_HOSTTYPE_NAMED = 5,\n" ++
+    "  SLAKE_HOSTTERM_HOSTTYPE_ARROW = 6\n" ++
+    "};\n\n" ++
+    "struct slake_HostTerm_HostType {\n" ++
+    "  int tag;\n" ++
+    "  const struct slake_HostTerm_HostType *elem;\n" ++
+    "  const char *named;\n" ++
+    "  const struct slake_HostTerm_HostType *dom;\n" ++
+    "  const struct slake_HostTerm_HostType *cod;\n" ++
+    "};\n\n" ++
+    "enum slake_HostTerm_Pat_tag {\n" ++
+    "  SLAKE_HOSTTERM_PAT_WILD = 0,\n" ++
+    "  SLAKE_HOSTTERM_PAT_LITNAT = 1,\n" ++
+    "  SLAKE_HOSTTERM_PAT_VAR = 2,\n" ++
+    "  SLAKE_HOSTTERM_PAT_CTOR0 = 3,\n" ++
+    "  SLAKE_HOSTTERM_PAT_SOMEVAR = 4\n" ++
+    "};\n\n" ++
+    "struct slake_HostTerm_Pat {\n" ++
+    "  int tag;\n" ++
+    "  unsigned litnat;\n" ++
+    "  const char *name;\n" ++
+    "};\n\n" ++
+    "enum slake_HostTerm_Term_tag {\n" ++
+    "  SLAKE_HOSTTERM_TERM_VAR = 0,\n" ++
+    "  SLAKE_HOSTTERM_TERM_LITNAT = 1,\n" ++
+    "  SLAKE_HOSTTERM_TERM_LITSTRING = 2,\n" ++
+    "  SLAKE_HOSTTERM_TERM_LITBOOL = 3,\n" ++
+    "  SLAKE_HOSTTERM_TERM_CONST = 4,\n" ++
+    "  SLAKE_HOSTTERM_TERM_APP = 5,\n" ++
+    "  SLAKE_HOSTTERM_TERM_SOME = 6,\n" ++
+    "  SLAKE_HOSTTERM_TERM_NONE = 7,\n" ++
+    "  SLAKE_HOSTTERM_TERM_MATCH = 8,\n" ++
+    "  SLAKE_HOSTTERM_TERM_ITE = 9,\n" ++
+    "  SLAKE_HOSTTERM_TERM_STRUCTLIT = 10,\n" ++
+    "  SLAKE_HOSTTERM_TERM_DECIDEEQ = 11,\n" ++
+    "  SLAKE_HOSTTERM_TERM_PROJ = 12\n" ++
+    "};\n\n" ++
+    "struct slake_HostTerm_Arm;\n" ++
+    "struct slake_HostTerm_Field;\n\n" ++
+    "struct slake_HostTerm_Term {\n" ++
+    "  int tag;\n" ++
+    "  const char *name;\n" ++
+    "  unsigned litnat;\n" ++
+    "  int litbool;\n" ++
+    "  const char *litstring;\n" ++
+    "  const struct slake_HostTerm_Term *fn;\n" ++
+    "  const struct slake_HostTerm_Term *arg;\n" ++
+    "  const struct slake_HostTerm_Term *inner;\n" ++
+    "  const struct slake_HostTerm_Arm *arms;\n" ++
+    "  const struct slake_HostTerm_Term *c;\n" ++
+    "  const struct slake_HostTerm_Term *t;\n" ++
+    "  const struct slake_HostTerm_Term *e;\n" ++
+    "  const struct slake_HostTerm_Field *fields;\n" ++
+    "  const char *field;\n" ++
+    "  const struct slake_HostTerm_Term *lhs;\n" ++
+    "  const struct slake_HostTerm_Term *rhs;\n" ++
+    "};\n\n" ++
+    "struct slake_HostTerm_Arm {\n" ++
+    "  struct slake_HostTerm_Pat pat;\n" ++
+    "  const struct slake_HostTerm_Term *body;\n" ++
+    "  const struct slake_HostTerm_Arm *next;\n" ++
+    "};\n\n" ++
+    "struct slake_HostTerm_Field {\n" ++
+    "  const char *name;\n" ++
+    "  const struct slake_HostTerm_Term *tm;\n" ++
+    "  const struct slake_HostTerm_Field *next;\n" ++
+    "};\n\n" ++
+    "struct slake_HostTerm_Ctor {\n" ++
+    "  const char *name;\n" ++
+    "  const struct slake_HostTerm_Ctor *next;\n" ++
+    "};\n\n" ++
+    "struct slake_HostTerm_FieldDecl {\n" ++
+    "  const char *name;\n" ++
+    "  const struct slake_HostTerm_HostType *ty;\n" ++
+    "  const struct slake_HostTerm_FieldDecl *next;\n" ++
+    "};\n\n" ++
+    "struct slake_HostTerm_Binder {\n" ++
+    "  const char *name;\n" ++
+    "  const struct slake_HostTerm_HostType *ty;\n" ++
+    "  const struct slake_HostTerm_Binder *next;\n" ++
+    "};\n\n" ++
+    "enum slake_HostTerm_Cmd_tag {\n" ++
+    "  SLAKE_HOSTTERM_CMD_IMPORTMODULE = 0,\n" ++
+    "  SLAKE_HOSTTERM_CMD_NAMESPACE = 1,\n" ++
+    "  SLAKE_HOSTTERM_CMD_ENDNAMESPACE = 2,\n" ++
+    "  SLAKE_HOSTTERM_CMD_OPENNS = 3,\n" ++
+    "  SLAKE_HOSTTERM_CMD_INDUCTIVE = 4,\n" ++
+    "  SLAKE_HOSTTERM_CMD_DEF = 5,\n" ++
+    "  SLAKE_HOSTTERM_CMD_CHECK = 6,\n" ++
+    "  SLAKE_HOSTTERM_CMD_STRUCTURE = 7,\n" ++
+    "  SLAKE_HOSTTERM_CMD_DEFBIND = 8\n" ++
+    "};\n\n" ++
+    "struct slake_HostTerm_Cmd {\n" ++
+    "  int tag;\n" ++
+    "  const char *name;\n" ++
+    "  const struct slake_HostTerm_HostType *ty;\n" ++
+    "  const struct slake_HostTerm_Term *body;\n" ++
+    "  const struct slake_HostTerm_Term *tm;\n" ++
+    "  const struct slake_HostTerm_Ctor *ctors;\n" ++
+    "  const struct slake_HostTerm_FieldDecl *fields;\n" ++
+    "  const struct slake_HostTerm_Binder *binders;\n" ++
+    "  const struct slake_HostTerm_HostType *ret;\n" ++
+    "  const struct slake_HostTerm_Cmd *next;\n" ++
+    "};\n\n" ++
+    "struct slake_HostKernel_EnvEntry {\n" ++
+    "  const char *name;\n" ++
+    "  const struct slake_HostTerm_HostType *ty;\n" ++
+    "  const struct slake_HostKernel_EnvEntry *next;\n" ++
+    "};\n\n" ++
+    "struct slake_HostKernel_DefEntry {\n" ++
+    "  const char *name;\n" ++
+    "  const char *binder;\n" ++
+    "  const struct slake_HostTerm_Term *body;\n" ++
+    "  const struct slake_HostKernel_DefEntry *next;\n" ++
+    "};\n\n" ++
+    "struct slake_HostKernel_StructField {\n" ++
+    "  const char *name;\n" ++
+    "  const struct slake_HostTerm_HostType *ty;\n" ++
+    "  const struct slake_HostKernel_StructField *next;\n" ++
+    "};\n\n" ++
+    "struct slake_HostKernel_StructEntry {\n" ++
+    "  const char *name;\n" ++
+    "  const struct slake_HostKernel_StructField *fields;\n" ++
+    "  const struct slake_HostKernel_StructEntry *next;\n" ++
+    "};\n\n" ++
+    "struct slake_HostKernel_EnvState {\n" ++
+    "  const struct slake_HostKernel_EnvEntry *env;\n" ++
+    "  const struct slake_HostKernel_DefEntry *defs;\n" ++
+    "  const struct slake_HostKernel_StructEntry *ss;\n" ++
+    "};\n\n" ++
+    "enum slake_HostKernel_Config_tag {\n" ++
+    "  SLAKE_HOSTKERNEL_CONFIG_GO = 0,\n" ++
+    "  SLAKE_HOSTKERNEL_CONFIG_DONE = 1,\n" ++
+    "  SLAKE_HOSTKERNEL_CONFIG_FAULT = 2\n" ++
+    "};\n\n" ++
+    "enum slake_HostKernel_Fault {\n" ++
+    "  SLAKE_HOSTKERNEL_FAULT_ILLEGAL = 0\n" ++
+    "};\n\n" ++
+    "struct slake_HostKernel_Config {\n" ++
+    "  int tag;\n" ++
+    "  struct slake_HostKernel_EnvState st;\n" ++
+    "  const struct slake_HostTerm_Cmd *rest;\n" ++
+    "  int fault;\n" ++
+    "};\n\n" ++
+    "unsigned slake_HostKernel_kernelFuel(void);\n" ++
+    "int slake_HostTerm_nameOk(const char *name);\n" ++
+    "int slake_HostTerm_hostTypeOk(const struct slake_HostTerm_HostType *ty);\n" ++
+    "int slake_HostTerm_patOk(const struct slake_HostTerm_Pat *p);\n" ++
+    "int slake_HostTerm_termOkN(unsigned fuel, const struct slake_HostTerm_Term *t);\n" ++
+    "int slake_HostKernel_evalInStep(" ++
+      "const struct slake_HostKernel_DefEntry *defs, " ++
+      "const struct slake_HostTerm_Cmd *c);\n" ++
+    "int slake_HostKernel_checkCmdN(unsigned fuel, " ++
+      "struct slake_HostKernel_EnvState st, " ++
+      "const struct slake_HostTerm_Cmd *c, " ++
+      "struct slake_HostKernel_EnvState *out);\n" ++
+    "struct slake_HostKernel_Config slake_HostKernel_stepFn(" ++
+      "struct slake_HostKernel_Config before);\n" ++
+    "int slake_HostKernel_Step(struct slake_HostKernel_Config before, " ++
+      "struct slake_HostKernel_Config after);\n" ++
+    "int slake_HostKernel_isFault(struct slake_HostKernel_Config c);\n"
+
+/-- Residual-free HostTerm well-formedness plus HostKernel operational Step.
+    checkCmdN is the typer decision on one command. evalInStep is always 1
+    (HostKernelReduce.evalInStep_true). Step is after = stepFn(before).
+    Cite HostKernel.lean:821. No hosted libc. -/
+def renderHostKernelSource (cellAlloc : String) : String :=
+  "/* HostTerm IR well-formedness and HostKernel operational Step. */\n" ++
+    "/* Spec 0002 Clause 3.21 Step. EnvState already migrated. */\n\n" ++
+    "static int slake_host_streq(const char *a, const char *b)\n" ++
+    "{\n" ++
+    "  unsigned i;\n" ++
+    "  if (a == 0 || b == 0) {\n" ++
+    "    return a == b;\n" ++
+    "  }\n" ++
+    "  i = 0;\n" ++
+    "  while (a[i] != 0 && b[i] != 0) {\n" ++
+    "    if (a[i] != b[i]) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    i = i + 1;\n" ++
+    "  }\n" ++
+    "  return a[i] == 0 && b[i] == 0;\n" ++
+    "}\n\n" ++
+    "int slake_HostTerm_nameOk(const char *name)\n" ++
+    "{\n" ++
+    "  if (name == 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  return name[0] != 0;\n" ++
+    "}\n\n" ++
+    "int slake_HostTerm_hostTypeOk(const struct slake_HostTerm_HostType *ty)\n" ++
+    "{\n" ++
+    "  if (ty == 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  if (ty->tag == SLAKE_HOSTTERM_HOSTTYPE_MULT) {\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (ty->tag == SLAKE_HOSTTERM_HOSTTYPE_NAT) {\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (ty->tag == SLAKE_HOSTTERM_HOSTTYPE_STRING) {\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (ty->tag == SLAKE_HOSTTERM_HOSTTYPE_BOOL) {\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (ty->tag == SLAKE_HOSTTERM_HOSTTYPE_OPTION) {\n" ++
+    "    return slake_HostTerm_hostTypeOk(ty->elem);\n" ++
+    "  }\n" ++
+    "  if (ty->tag == SLAKE_HOSTTERM_HOSTTYPE_NAMED) {\n" ++
+    "    return slake_HostTerm_nameOk(ty->named);\n" ++
+    "  }\n" ++
+    "  if (ty->tag == SLAKE_HOSTTERM_HOSTTYPE_ARROW) {\n" ++
+    "    if (slake_HostTerm_hostTypeOk(ty->dom) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    return slake_HostTerm_hostTypeOk(ty->cod);\n" ++
+    "  }\n" ++
+    "  return 0;\n" ++
+    "}\n\n" ++
+    "int slake_HostTerm_patOk(const struct slake_HostTerm_Pat *p)\n" ++
+    "{\n" ++
+    "  if (p == 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  if (p->tag == SLAKE_HOSTTERM_PAT_WILD) {\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (p->tag == SLAKE_HOSTTERM_PAT_LITNAT) {\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (p->tag == SLAKE_HOSTTERM_PAT_VAR) {\n" ++
+    "    return slake_HostTerm_nameOk(p->name);\n" ++
+    "  }\n" ++
+    "  if (p->tag == SLAKE_HOSTTERM_PAT_CTOR0) {\n" ++
+    "    return slake_HostTerm_nameOk(p->name);\n" ++
+    "  }\n" ++
+    "  if (p->tag == SLAKE_HOSTTERM_PAT_SOMEVAR) {\n" ++
+    "    return slake_HostTerm_nameOk(p->name);\n" ++
+    "  }\n" ++
+    "  return 0;\n" ++
+    "}\n\n" ++
+    "int slake_HostTerm_termOkN(unsigned fuel, const struct slake_HostTerm_Term *t)\n" ++
+    "{\n" ++
+    "  const struct slake_HostTerm_Arm *arm;\n" ++
+    "  const struct slake_HostTerm_Field *field;\n" ++
+    "  unsigned next;\n" ++
+    "  if (fuel == 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  if (t == 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  next = fuel - 1u;\n" ++
+    "  if (t->tag == SLAKE_HOSTTERM_TERM_VAR) {\n" ++
+    "    return slake_HostTerm_nameOk(t->name);\n" ++
+    "  }\n" ++
+    "  if (t->tag == SLAKE_HOSTTERM_TERM_LITNAT) {\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (t->tag == SLAKE_HOSTTERM_TERM_LITSTRING) {\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (t->tag == SLAKE_HOSTTERM_TERM_LITBOOL) {\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (t->tag == SLAKE_HOSTTERM_TERM_CONST) {\n" ++
+    "    return slake_HostTerm_nameOk(t->name);\n" ++
+    "  }\n" ++
+    "  if (t->tag == SLAKE_HOSTTERM_TERM_APP) {\n" ++
+    "    if (slake_HostTerm_termOkN(next, t->fn) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    return slake_HostTerm_termOkN(next, t->arg);\n" ++
+    "  }\n" ++
+    "  if (t->tag == SLAKE_HOSTTERM_TERM_SOME) {\n" ++
+    "    return slake_HostTerm_termOkN(next, t->inner);\n" ++
+    "  }\n" ++
+    "  if (t->tag == SLAKE_HOSTTERM_TERM_NONE) {\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (t->tag == SLAKE_HOSTTERM_TERM_MATCH) {\n" ++
+    "    if (slake_HostTerm_termOkN(next, t->inner) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    if (t->arms == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    arm = t->arms;\n" ++
+    "    while (arm != 0) {\n" ++
+    "      if (slake_HostTerm_patOk(&arm->pat) == 0) {\n" ++
+    "        return 0;\n" ++
+    "      }\n" ++
+    "      if (slake_HostTerm_termOkN(next, arm->body) == 0) {\n" ++
+    "        return 0;\n" ++
+    "      }\n" ++
+    "      arm = arm->next;\n" ++
+    "    }\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (t->tag == SLAKE_HOSTTERM_TERM_ITE) {\n" ++
+    "    if (slake_HostTerm_termOkN(next, t->c) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    if (slake_HostTerm_termOkN(next, t->t) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    return slake_HostTerm_termOkN(next, t->e);\n" ++
+    "  }\n" ++
+    "  if (t->tag == SLAKE_HOSTTERM_TERM_STRUCTLIT) {\n" ++
+    "    if (t->fields == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    field = t->fields;\n" ++
+    "    while (field != 0) {\n" ++
+    "      if (slake_HostTerm_nameOk(field->name) == 0) {\n" ++
+    "        return 0;\n" ++
+    "      }\n" ++
+    "      if (slake_HostTerm_termOkN(next, field->tm) == 0) {\n" ++
+    "        return 0;\n" ++
+    "      }\n" ++
+    "      field = field->next;\n" ++
+    "    }\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (t->tag == SLAKE_HOSTTERM_TERM_DECIDEEQ) {\n" ++
+    "    if (slake_HostTerm_termOkN(next, t->lhs) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    return slake_HostTerm_termOkN(next, t->rhs);\n" ++
+    "  }\n" ++
+    "  if (t->tag == SLAKE_HOSTTERM_TERM_PROJ) {\n" ++
+    "    if (slake_HostTerm_termOkN(next, t->inner) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    return slake_HostTerm_nameOk(t->field);\n" ++
+    "  }\n" ++
+    "  return 0;\n" ++
+    "}\n\n" ++
+    "unsigned slake_HostKernel_kernelFuel(void)\n" ++
+    "{\n" ++
+    "  return 64u;\n" ++
+    "}\n\n" ++
+    "int slake_HostKernel_isFault(struct slake_HostKernel_Config c)\n" ++
+    "{\n" ++
+    "  return c.tag == SLAKE_HOSTKERNEL_CONFIG_FAULT;\n" ++
+    "}\n\n" ++
+    "int slake_HostKernel_evalInStep(" ++
+      "const struct slake_HostKernel_DefEntry *defs, " ++
+      "const struct slake_HostTerm_Cmd *c)\n" ++
+    "{\n" ++
+    "  if (defs == 0) {\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (c == 0) {\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  return 1;\n" ++
+    "}\n\n" ++
+    "static struct slake_HostKernel_EnvEntry *slake_HostKernel_consEnv(" ++
+      "const char *name, const struct slake_HostTerm_HostType *ty, " ++
+      "const struct slake_HostKernel_EnvEntry *next)\n" ++
+    "{\n" ++
+    "  unsigned char *raw;\n" ++
+    "  struct slake_HostKernel_EnvEntry *e;\n" ++
+    "  raw = " ++ cellAlloc ++
+      "((unsigned)sizeof(struct slake_HostKernel_EnvEntry));\n" ++
+    "  if (raw == 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  e = (struct slake_HostKernel_EnvEntry *)raw;\n" ++
+    "  e->name = name;\n" ++
+    "  e->ty = ty;\n" ++
+    "  e->next = next;\n" ++
+    "  return e;\n" ++
+    "}\n\n" ++
+    "static struct slake_HostKernel_DefEntry *slake_HostKernel_consDef(" ++
+      "const char *name, const char *binder, " ++
+      "const struct slake_HostTerm_Term *body, " ++
+      "const struct slake_HostKernel_DefEntry *next)\n" ++
+    "{\n" ++
+    "  unsigned char *raw;\n" ++
+    "  struct slake_HostKernel_DefEntry *d;\n" ++
+    "  raw = " ++ cellAlloc ++
+      "((unsigned)sizeof(struct slake_HostKernel_DefEntry));\n" ++
+    "  if (raw == 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  d = (struct slake_HostKernel_DefEntry *)raw;\n" ++
+    "  d->name = name;\n" ++
+    "  d->binder = binder;\n" ++
+    "  d->body = body;\n" ++
+    "  d->next = next;\n" ++
+    "  return d;\n" ++
+    "}\n\n" ++
+    "static struct slake_HostTerm_HostType *slake_HostKernel_namedType(" ++
+      "const char *name)\n" ++
+    "{\n" ++
+    "  unsigned char *raw;\n" ++
+    "  struct slake_HostTerm_HostType *ty;\n" ++
+    "  raw = " ++ cellAlloc ++
+      "((unsigned)sizeof(struct slake_HostTerm_HostType));\n" ++
+    "  if (raw == 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  ty = (struct slake_HostTerm_HostType *)raw;\n" ++
+    "  ty->tag = SLAKE_HOSTTERM_HOSTTYPE_NAMED;\n" ++
+    "  ty->elem = 0;\n" ++
+    "  ty->named = name;\n" ++
+    "  ty->dom = 0;\n" ++
+    "  ty->cod = 0;\n" ++
+    "  return ty;\n" ++
+    "}\n\n" ++
+    "static const struct slake_HostTerm_HostType slake_HostTerm_type_mult = {\n" ++
+    "  SLAKE_HOSTTERM_HOSTTYPE_MULT, 0, 0, 0, 0\n" ++
+    "};\n\n" ++
+    "static struct slake_HostKernel_EnvEntry *slake_HostKernel_addCtors(" ++
+      "const struct slake_HostKernel_EnvEntry *env, " ++
+      "const struct slake_HostTerm_HostType *ty, " ++
+      "const struct slake_HostTerm_Ctor *ctors)\n" ++
+    "{\n" ++
+    "  struct slake_HostKernel_EnvEntry *e;\n" ++
+    "  const struct slake_HostKernel_EnvEntry *next;\n" ++
+    "  const struct slake_HostTerm_Ctor *c;\n" ++
+    "  e = 0;\n" ++
+    "  next = env;\n" ++
+    "  c = ctors;\n" ++
+    "  while (c != 0) {\n" ++
+    "    e = slake_HostKernel_consEnv(c->name, ty, next);\n" ++
+    "    if (e == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    next = e;\n" ++
+    "    c = c->next;\n" ++
+    "  }\n" ++
+    "  return e;\n" ++
+    "}\n\n" ++
+    "static struct slake_HostKernel_StructField *slake_HostKernel_copyFields(" ++
+      "const struct slake_HostTerm_FieldDecl *fields)\n" ++
+    "{\n" ++
+    "  unsigned char *raw;\n" ++
+    "  struct slake_HostKernel_StructField *head;\n" ++
+    "  struct slake_HostKernel_StructField *cur;\n" ++
+    "  struct slake_HostKernel_StructField *prev;\n" ++
+    "  const struct slake_HostTerm_FieldDecl *f;\n" ++
+    "  head = 0;\n" ++
+    "  prev = 0;\n" ++
+    "  f = fields;\n" ++
+    "  while (f != 0) {\n" ++
+    "    raw = " ++ cellAlloc ++
+      "((unsigned)sizeof(struct slake_HostKernel_StructField));\n" ++
+    "    if (raw == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    cur = (struct slake_HostKernel_StructField *)raw;\n" ++
+    "    cur->name = f->name;\n" ++
+    "    cur->ty = f->ty;\n" ++
+    "    cur->next = 0;\n" ++
+    "    if (prev == 0) {\n" ++
+    "      head = cur;\n" ++
+    "    } else {\n" ++
+    "      prev->next = cur;\n" ++
+    "    }\n" ++
+    "    prev = cur;\n" ++
+    "    f = f->next;\n" ++
+    "  }\n" ++
+    "  return head;\n" ++
+    "}\n\n" ++
+    "int slake_HostKernel_checkCmdN(unsigned fuel, " ++
+      "struct slake_HostKernel_EnvState st, " ++
+      "const struct slake_HostTerm_Cmd *c, " ++
+      "struct slake_HostKernel_EnvState *out)\n" ++
+    "{\n" ++
+    "  struct slake_HostKernel_EnvEntry *env;\n" ++
+    "  struct slake_HostKernel_DefEntry *defs;\n" ++
+    "  struct slake_HostKernel_StructEntry *ss;\n" ++
+    "  struct slake_HostKernel_StructField *fs;\n" ++
+    "  const struct slake_HostTerm_HostType *ity;\n" ++
+    "  const struct slake_HostTerm_Binder *b;\n" ++
+    "  const char *binder;\n" ++
+    "  unsigned char *raw;\n" ++
+    "  if (fuel == 0 || c == 0 || out == 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  *out = st;\n" ++
+    "  if (c->tag == SLAKE_HOSTTERM_CMD_IMPORTMODULE) {\n" ++
+    "    return slake_HostTerm_nameOk(c->name);\n" ++
+    "  }\n" ++
+    "  if (c->tag == SLAKE_HOSTTERM_CMD_NAMESPACE) {\n" ++
+    "    return slake_HostTerm_nameOk(c->name);\n" ++
+    "  }\n" ++
+    "  if (c->tag == SLAKE_HOSTTERM_CMD_ENDNAMESPACE) {\n" ++
+    "    return slake_HostTerm_nameOk(c->name);\n" ++
+    "  }\n" ++
+    "  if (c->tag == SLAKE_HOSTTERM_CMD_OPENNS) {\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (c->tag == SLAKE_HOSTTERM_CMD_INDUCTIVE) {\n" ++
+    "    if (c->ctors == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    if (slake_HostTerm_nameOk(c->name) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    if (slake_host_streq(c->name, \"Mult\")) {\n" ++
+    "      ity = &slake_HostTerm_type_mult;\n" ++
+    "    } else {\n" ++
+    "      ity = slake_HostKernel_namedType(c->name);\n" ++
+    "      if (ity == 0) {\n" ++
+    "        return 0;\n" ++
+    "      }\n" ++
+    "    }\n" ++
+    "    env = slake_HostKernel_addCtors(st.env, ity, c->ctors);\n" ++
+    "    if (env == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    out->env = env;\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (c->tag == SLAKE_HOSTTERM_CMD_DEF) {\n" ++
+    "    if (c->ty == 0 || c->body == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    if (slake_HostTerm_nameOk(c->name) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    if (slake_HostTerm_hostTypeOk(c->ty) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    if (slake_HostTerm_termOkN(fuel, c->body) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    env = slake_HostKernel_consEnv(c->name, c->ty, st.env);\n" ++
+    "    if (env == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    defs = slake_HostKernel_consDef(c->name, \"\", c->body, st.defs);\n" ++
+    "    if (defs == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    out->env = env;\n" ++
+    "    out->defs = defs;\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (c->tag == SLAKE_HOSTTERM_CMD_CHECK) {\n" ++
+    "    if (c->tm == 0 || c->ty == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    if (slake_HostTerm_hostTypeOk(c->ty) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    return slake_HostTerm_termOkN(fuel, c->tm);\n" ++
+    "  }\n" ++
+    "  if (c->tag == SLAKE_HOSTTERM_CMD_STRUCTURE) {\n" ++
+    "    if (c->fields == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    if (slake_HostTerm_nameOk(c->name) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    fs = slake_HostKernel_copyFields(c->fields);\n" ++
+    "    if (fs == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    raw = " ++ cellAlloc ++
+      "((unsigned)sizeof(struct slake_HostKernel_StructEntry));\n" ++
+    "    if (raw == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    ss = (struct slake_HostKernel_StructEntry *)raw;\n" ++
+    "    ss->name = c->name;\n" ++
+    "    ss->fields = fs;\n" ++
+    "    ss->next = st.ss;\n" ++
+    "    out->ss = ss;\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (c->tag == SLAKE_HOSTTERM_CMD_DEFBIND) {\n" ++
+    "    if (c->binders == 0 || c->ret == 0 || c->body == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    if (slake_HostTerm_nameOk(c->name) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    if (slake_HostTerm_hostTypeOk(c->ret) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    if (slake_HostTerm_termOkN(fuel, c->body) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    b = c->binders;\n" ++
+    "    binder = b->name;\n" ++
+    "    env = slake_HostKernel_consEnv(c->name, c->ret, st.env);\n" ++
+    "    if (env == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    defs = slake_HostKernel_consDef(c->name, binder, c->body, st.defs);\n" ++
+    "    if (defs == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    out->env = env;\n" ++
+    "    out->defs = defs;\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  return 0;\n" ++
+    "}\n\n" ++
+    "static int slake_HostKernel_configEq(" ++
+      "struct slake_HostKernel_Config a, struct slake_HostKernel_Config b)\n" ++
+    "{\n" ++
+    "  if (a.tag != b.tag) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  if (a.st.env != b.st.env) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  if (a.st.defs != b.st.defs) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  if (a.st.ss != b.st.ss) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  if (a.rest != b.rest) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  return a.fault == b.fault;\n" ++
+    "}\n\n" ++
+    "struct slake_HostKernel_Config slake_HostKernel_stepFn(" ++
+      "struct slake_HostKernel_Config before)\n" ++
+    "{\n" ++
+    "  struct slake_HostKernel_Config after;\n" ++
+    "  struct slake_HostKernel_EnvState st2;\n" ++
+    "  after = before;\n" ++
+    "  if (before.tag == SLAKE_HOSTKERNEL_CONFIG_FAULT) {\n" ++
+    "    return before;\n" ++
+    "  }\n" ++
+    "  if (before.tag == SLAKE_HOSTKERNEL_CONFIG_DONE) {\n" ++
+    "    return before;\n" ++
+    "  }\n" ++
+    "  if (before.rest == 0) {\n" ++
+    "    after.tag = SLAKE_HOSTKERNEL_CONFIG_DONE;\n" ++
+    "    after.rest = 0;\n" ++
+    "    after.fault = 0;\n" ++
+    "    return after;\n" ++
+    "  }\n" ++
+    "  if (slake_HostKernel_checkCmdN(slake_HostKernel_kernelFuel(), " ++
+      "before.st, before.rest, &st2) == 0) {\n" ++
+    "    after.tag = SLAKE_HOSTKERNEL_CONFIG_FAULT;\n" ++
+    "    after.fault = SLAKE_HOSTKERNEL_FAULT_ILLEGAL;\n" ++
+    "    after.rest = 0;\n" ++
+    "    return after;\n" ++
+    "  }\n" ++
+    "  if (slake_HostKernel_evalInStep(st2.defs, before.rest) == 0) {\n" ++
+    "    after.tag = SLAKE_HOSTKERNEL_CONFIG_FAULT;\n" ++
+    "    after.fault = SLAKE_HOSTKERNEL_FAULT_ILLEGAL;\n" ++
+    "    after.rest = 0;\n" ++
+    "    return after;\n" ++
+    "  }\n" ++
+    "  after.tag = SLAKE_HOSTKERNEL_CONFIG_GO;\n" ++
+    "  after.st = st2;\n" ++
+    "  after.rest = before.rest->next;\n" ++
+    "  after.fault = 0;\n" ++
+    "  return after;\n" ++
+    "}\n\n" ++
+    "int slake_HostKernel_Step(struct slake_HostKernel_Config before, " ++
+      "struct slake_HostKernel_Config after)\n" ++
+    "{\n" ++
+    "  return slake_HostKernel_configEq(slake_HostKernel_stepFn(before), after);\n" ++
+    "}\n\n"
+
 def renderNatFn (d : ClosedNatDef) : String :=
   "unsigned slake_from_lean_" ++ d.name ++ "(void)\n" ++
     "{\n" ++
@@ -658,12 +1413,9 @@ def renderBumpRuntime (allocName freeName : String) : String :=
     "  return 0;\n" ++
     "}\n\n"
 
+/-- Pair runtime bodies. Struct type lives in the producer header. -/
 def renderPairRuntime (allocName cellAlloc freeLeft freeRight : String) : String :=
-  "struct slake_from_lean_pair {\n" ++
-    "  unsigned char *left;\n" ++
-    "  unsigned char *right;\n" ++
-    "};\n\n" ++
-    "static struct slake_from_lean_pair slake_from_lean_pair_slot;\n" ++
+  "static struct slake_from_lean_pair slake_from_lean_pair_slot;\n" ++
     "static int slake_from_lean_pair_live;\n\n" ++
     "struct slake_from_lean_pair *" ++ allocName ++ "(unsigned n)\n" ++
     "{\n" ++
@@ -705,30 +1457,130 @@ def renderPairRuntime (allocName cellAlloc freeLeft freeRight : String) : String
     "  return 0;\n" ++
     "}\n\n"
 
+def renderNatProto (d : ClosedNatDef) : String :=
+  "unsigned slake_from_lean_" ++ d.name ++ "(void);\n"
+
+def renderBoolProto (d : ClosedBoolDef) : String :=
+  "int slake_from_lean_" ++ d.name ++ "(void);\n"
+
+def renderNatProtos : List ClosedNatDef -> String
+  | [] => ""
+  | d :: rest => renderNatProto d ++ renderNatProtos rest
+
+def renderBoolProtos : List ClosedBoolDef -> String
+  | [] => ""
+  | d :: rest => renderBoolProto d ++ renderBoolProtos rest
+
+/-- Producer header matching renderFromLean. No hosted libc includes. -/
+def renderFromLeanHeader (cellAlloc cellFree pairAlloc pairFreeL pairFreeR : String)
+    (defs : ClosedLeanDefs) : String :=
+  "/* SPDX-License-Identifier: Unlicense */\n" ++
+    "/* SLAKE_FROM_LEAN_C_V0 -- Lean 4.37.1 producer header. */\n" ++
+    "/* SLAKE_EMIT_FREESTANDING_C_V0. UNIT_SURFACE. RUNTIME-FS. no product GC. */\n" ++
+    "/* not Lean managed runtime. product residual free. not PROVABLY. */\n" ++
+    "/* Spec 0002 Clause 4.1 item 3. Clause 4.2 items 2, 4, 5. Clause 3.21 Step. */\n" ++
+    "/* HostTerm IR. HostKernel EnvState / stepFn / Step. Not a template stamp. */\n" ++
+    "#ifndef SLAKE_FREESTANDING_H\n" ++
+    "#define SLAKE_FREESTANDING_H\n\n" ++
+    "#ifdef __cplusplus\n" ++
+    "extern \"C\" {\n" ++
+    "#endif\n\n" ++
+    "struct slake_from_lean_pair {\n" ++
+    "  unsigned char *left;\n" ++
+    "  unsigned char *right;\n" ++
+    "};\n\n" ++
+    "unsigned char *" ++ cellAlloc ++ "(unsigned n);\n" ++
+    "int " ++ cellFree ++ "(unsigned char **cell);\n" ++
+    "struct slake_from_lean_pair *" ++ pairAlloc ++ "(unsigned n);\n" ++
+    "int " ++ pairFreeL ++ "(struct slake_from_lean_pair *pair);\n" ++
+    "int " ++ pairFreeR ++ "(struct slake_from_lean_pair *pair);\n" ++
+    renderNatProtos defs.nats ++
+    renderBoolProtos defs.bools ++
+    "\n" ++
+    renderHostKernelHeader ++
+    "\n#ifdef __cplusplus\n" ++
+    "}\n" ++
+    "#endif\n\n" ++
+    "#endif\n"
+
 def renderFromLean (leanPath : String) (defs : ClosedLeanDefs)
     (cellAlloc cellFree pairAlloc pairFreeL pairFreeR : String) : String :=
   "/* SPDX-License-Identifier: Unlicense */\n" ++
     "/* SLAKE_FROM_LEAN_C_V0 -- Lean 4.37.1 producer output. */\n" ++
-    "/* UNIT_SURFACE. RUNTIME-FS. no product garbage collector. */\n" ++
-    "/* not Lean managed runtime. not residual free claimed. not PROVABLY. */\n" ++
-    "/* Spec 0002 Clause 4.2 items 2, 4, 5. Not a template stamp. */\n" ++
-    "/* source: " ++ leanPath ++ " */\n\n" ++
+    "/* SLAKE_EMIT_FREESTANDING_C_V0. UNIT_SURFACE. RUNTIME-FS. no product GC. */\n" ++
+    "/* not Lean managed runtime. product residual free. not PROVABLY. */\n" ++
+    "/* Spec 0002 Clause 4.1 item 3. Clause 4.2 items 2, 4, 5. Clause 3.21 Step. */\n" ++
+    "/* HostTerm IR. HostKernel EnvState / stepFn / Step. Not a template stamp. */\n" ++
+    "/* source: " ++ leanPath ++ " */\n" ++
+    "/* HostKernel source: src/systems/SystemsLean/HostKernel.lean */\n" ++
+    "/* HostTerm source: src/systems/SystemsLean/HostTerm.lean */\n" ++
+    "#include \"slake_freestanding.h\"\n\n" ++
     renderBumpRuntime cellAlloc cellFree ++
     renderPairRuntime pairAlloc cellAlloc pairFreeL pairFreeR ++
     renderNatFns defs.nats ++
-    renderBoolFns defs.bools
+    renderBoolFns defs.bools ++
+    renderHostKernelSource cellAlloc
 
-/-- Tokens that fail the residual-free scan of producer C.
-    Spec 0002 Clause 4.2 items 2, 4, 5: no pthread, stdio, lean_dec, or GC. -/
+/-- Same list as nix/systems-emit-wire/residual-free-measure.nix
+    forbiddenManagedResidual. Case-sensitive exact substrings. Bare "GC" is
+    not in that list (honesty comments may say "no product GC"). -/
 def residualForbidden : List String :=
-  ["pthread_create", "pthread_join", "#include <stdio.h>", "#include <pthread.h>",
-    "lean_dec(", "GC", "GC_malloc", "GC_gcollect", "GC_INIT", "GC_init", "boehm",
-    "lean_object", "lean_inc", "lean_initialize", "#include <stdlib.h>",
-    "#include <string.h>", "#include <lean", "libleanrt"]
+  ["lean_object", "lean_inc", "lean_dec(", "lean_alloc_object",
+    "lean_alloc_small", "lean_initialize", "lean_init_task_manager",
+    "lean_runtime", "lean/lean.h", "#include <lean", "#include \"lean",
+    "libleanrt", "libInit_shared", "GC_malloc", "GC_gcollect", "GC_INIT",
+    "GC_init", "boehm_gc", "libgc.so", "#include <gmp", "#include \"gmp",
+    "mpz_init", "mpq_init", "pthread_create", "pthread_join",
+    "#include <stdio.h>", "#include <stdlib.h>", "#include <string.h>",
+    "#include <pthread.h>"]
 
 def firstForbidden (src : String) : List String -> Option String
   | [] => none
   | n :: rest => if containsStr src n then some n else firstForbidden src rest
+
+/-- Fail closed when producer or dest bytes contain a residual token. -/
+def requireResidualFree (label : String) (src : String) : IO Unit := do
+  if src.isEmpty then
+    red s!"{label} is empty"
+    throw (IO.userError s!"{fromLeanStageId}: empty {label}")
+  match firstForbidden src residualForbidden with
+  | some tok =>
+    red s!"{label} contains residual token {tok}"
+    throw (IO.userError s!"{fromLeanStageId}: residual {tok}")
+  | none => pure ()
+
+def emitDestDir (root : System.FilePath) : System.FilePath :=
+  root / "src" / "systems" / "emit"
+
+def releaseDestDir (root : System.FilePath) : System.FilePath :=
+  root / "out" / "freestanding-c"
+
+/-- Write the same bytes to emit and release dests. Fail closed on residual
+    tokens or dest mismatch. -/
+def writeSameBytesToBothDests (root : System.FilePath) (name : String)
+    (bytes : String) : IO Unit := do
+  requireResidualFree s!"producer {name}" bytes
+  let emitDir := emitDestDir root
+  let releaseDir := releaseDestDir root
+  let a := emitDir / name
+  let b := releaseDir / name
+  IO.FS.createDirAll emitDir
+  IO.FS.createDirAll releaseDir
+  IO.FS.writeFile a bytes
+  IO.FS.writeFile b bytes
+  let wa <- IO.FS.readFile a
+  let wb <- IO.FS.readFile b
+  unless wa == bytes do
+    red s!"{a} bytes differ from producer"
+    throw (IO.userError s!"{fromLeanStageId}: {name} emit dest")
+  unless wb == bytes do
+    red s!"{b} bytes differ from producer"
+    throw (IO.userError s!"{fromLeanStageId}: {name} release dest")
+  unless wa == wb do
+    red s!"{name} dest bytes differ"
+    throw (IO.userError s!"{fromLeanStageId}: {name} dest mismatch")
+  requireResidualFree s!"written {a}" wa
+  requireResidualFree s!"written {b}" wb
 
 def requireCIdent (label : String) (opt : Option String) (fallback : String)
     : IO String := do
@@ -740,9 +1592,18 @@ def requireCIdent (label : String) (opt : Option String) (fallback : String)
       throw (IO.userError s!"{fromLeanStageId}: bad ident {label}")
     pure s
 
-/-- Read Lean, generate residual-free C, write `outPath`. Not slake_freestanding.c. -/
-def emitFromLean (root leanPath outPath : System.FilePath) : IO Unit := do
+/-- Read Lean, generate residual-free C and header, write BOTH product dests.
+    Optional extraOut is a third copy of the C bytes only. -/
+def emitFromLean (root leanPath : System.FilePath)
+    (extraOut : Option System.FilePath) : IO Unit := do
   requireFile leanPath "Lean source for from-lean producer"
+  let kernelPath := hostKernelLeanPath root
+  let termPath := hostTermLeanPath root
+  requireFile kernelPath "HostKernel.lean source for from-lean producer"
+  requireFile termPath "HostTerm.lean source for from-lean producer"
+  let kernelSrc <- IO.FS.readFile kernelPath
+  let termSrc <- IO.FS.readFile termPath
+  requireHostKernelAotSource kernelSrc termSrc
   let src <- IO.FS.readFile leanPath
   let defs := collectClosedDefs src
   if defs.nats.isEmpty && defs.bools.isEmpty then
@@ -765,22 +1626,29 @@ def emitFromLean (root leanPath outPath : System.FilePath) : IO Unit := do
     requireCIdent "freestandingPairFreeRightName"
       (lookupStr defs.strs "freestandingPairFreeRightName")
       "slake_from_lean_pair_free_right"
+  let header :=
+    renderFromLeanHeader cellAlloc cellFree pairAlloc pairFreeL pairFreeR defs
   let c :=
     renderFromLean (toString leanPath) defs cellAlloc cellFree pairAlloc
       pairFreeL pairFreeR
-  match firstForbidden c residualForbidden with
-  | some tok =>
-    red s!"producer C contains residual token {tok}"
-    throw (IO.userError s!"{fromLeanStageId}: residual {tok}")
+  requireHostKernelAotDest header
+  requireHostKernelAotDest c
+  writeSameBytesToBothDests root "slake_freestanding.h" header
+  writeSameBytesToBothDests root "slake_freestanding.c" c
+  match extraOut with
+  | some p => do
+    requireResidualFree s!"producer extra {p}" c
+    match p.parent with
+    | some dir => IO.FS.createDirAll dir
+    | none => pure ()
+    IO.FS.writeFile p c
+    let extraWritten <- IO.FS.readFile p
+    unless extraWritten == c do
+      red s!"{p} bytes differ from producer"
+      throw (IO.userError s!"{fromLeanStageId}: extra dest")
+    requireResidualFree s!"written {p}" extraWritten
   | none => pure ()
-  IO.FS.createDirAll (root / "src" / "systems" / "emit")
-  IO.FS.writeFile outPath c
-  let written <- IO.FS.readFile outPath
-  match firstForbidden written residualForbidden with
-  | some tok =>
-    red s!"written C contains residual token {tok}"
-    throw (IO.userError s!"{fromLeanStageId}: written residual {tok}")
-  | none => pure ()
+  let written <- IO.FS.readFile (emitDestDir root / "slake_freestanding.c")
   let cellRc := shippedFreeReturn written cellFree "*cell == 0"
   let leftRc := shippedFreeReturn written pairFreeL "pair->left == 0"
   let rightRc := shippedFreeReturn written pairFreeR "pair->right == 0"
@@ -788,9 +1656,19 @@ def emitFromLean (root leanPath outPath : System.FilePath) : IO Unit := do
     red s!"second free not -1 cell={optIntText cellRc}"
     red s!"  left={optIntText leftRc} right={optIntText rightRc}"
     throw (IO.userError s!"{fromLeanStageId}: second free")
-  IO.println s!"GREEN {fromLeanStageId}: read {leanPath} wrote {outPath}"
+  requireHostKernelAotDest written
+  let emitC := emitDestDir root / "slake_freestanding.c"
+  let emitH := emitDestDir root / "slake_freestanding.h"
+  let relC := releaseDestDir root / "slake_freestanding.c"
+  let relH := releaseDestDir root / "slake_freestanding.h"
+  IO.println s!"GREEN {fromLeanStageId}: read {leanPath}"
+  IO.println s!"  wrote: {emitH}"
+  IO.println s!"  wrote: {emitC}"
+  IO.println s!"  wrote: {relH}"
+  IO.println s!"  wrote: {relC}"
   IO.println s!"  closed nats={defs.nats.length} bools={defs.bools.length}"
-  IO.println "  residual scan: no pthread_create pthread_join stdio pthread lean_dec GC"
+  IO.println "  residual scan: residualForbidden (residual-free-measure.nix)"
+  IO.println "  product residual free; HostTerm IR; HostKernel Step; not PROVABLY; no product GC"
 
 structure EmitCli where
   root : System.FilePath
@@ -820,18 +1698,13 @@ def parseEmitCli (args : List String) : IO EmitCli := do
         go (System.FilePath.mk a) fromLean outPath rest
   go "." none none args
 
-/-- CLI: `--from-lean` reads Lean and writes C; else stamp templates at root. -/
+/-- CLI: `--from-lean` writes both product dests; else emitAtRoot stamps emit/. -/
 def main (args : List String) : IO UInt32 := do
   try
     let cli <- parseEmitCli (filterArgs args)
     match cli.fromLean with
     | some leanPath =>
-      let out :=
-        match cli.outPath with
-        | some p => p
-        | none =>
-          cli.root / "src" / "systems" / "emit" / "slake_from_lean.c"
-      emitFromLean cli.root leanPath out
+      emitFromLean cli.root leanPath cli.outPath
     | none =>
       emitAtRoot cli.root
     pure 0

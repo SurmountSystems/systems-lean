@@ -216,16 +216,5 @@
         "def llvmGraphTextLlvmUnlocked : Bool := true"
       ];
     }
-    {
-      rel = "just/llvm.just";
-      all = [
-        "llvm-mult-text:"
-        "llvm-linear-text:"
-        "llvm-types-text:"
-        "llvm-program-text:"
-        "llvm-graph-text:"
-        "llvm-unit-package:"
-      ];
-    }
   ];
 }

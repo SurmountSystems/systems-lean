@@ -20,7 +20,6 @@
     "src/systems/emit/slake_linear_subset.h"
     "out/llvm-ir/slake_linear.ll"
     "out/llvm-ir/slake_linear_ssa.ll"
-    "just/llvm.just"
   ];
 
   contentSpecs = [
@@ -125,18 +124,6 @@
         "mult0ClassId"
         "mult1ClassId"
         "multOmegaClassId"
-      ];
-    }
-    {
-      rel = "just/llvm.just";
-      all = [
-        "linear-foreign-link-success:"
-        "HOST-LINEAR-FOREIGN-LINK"
-        "SLAKE_LINEAR_FOREIGN_LINK_SUCCESS_V0"
-        "LINEAR-FOREIGN-LINK-SUCCESS"
-        "LINEAR-FOREIGN-DUAL-AGREEMENT"
-        "not Types foreign link"
-        "not full backend"
       ];
     }
   ];

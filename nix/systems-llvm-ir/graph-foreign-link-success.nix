@@ -22,7 +22,6 @@
     "src/systems/emit/slake_graph_subset.h"
     "out/llvm-ir/slake_graph.ll"
     "out/llvm-ir/slake_graph_ssa.ll"
-    "just/llvm.just"
   ];
 
   contentSpecs = [
@@ -135,17 +134,6 @@
         "isWellTyped"
         "IR_GRAPH_EDGES_V0"
         "EMPTY-GRAPH-OK"
-      ];
-    }
-    {
-      rel = "just/llvm.just";
-      all = [
-        "graph-foreign-link-success:"
-        "HOST-GRAPH-FOREIGN-LINK"
-        "SLAKE_GRAPH_FOREIGN_LINK_SUCCESS_V0"
-        "GRAPH-FOREIGN-LINK-SUCCESS"
-        "GRAPH-FOREIGN-DUAL-AGREEMENT"
-        "not full backend"
       ];
     }
   ];

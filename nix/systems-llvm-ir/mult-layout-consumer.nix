@@ -11,7 +11,6 @@
     "src/systems/emit/slake_mult_subset.h"
     "out/llvm-ir/slake_mult.ll"
     "src/systems/SystemsLean/Mult.lean"
-    "just/llvm.just"
   ];
 
   contentSpecs = [
@@ -60,16 +59,6 @@
         "MULT-0"
         "MULT-1"
         "MULT-OMEGA"
-      ];
-    }
-    {
-      rel = "just/llvm.just";
-      all = [
-        "mult-layout-consumer:"
-        "HOST-MULT-LAYOUT-CONSUMER"
-        "SLAKE_MULT_LAYOUT_CONSUMER_V0"
-        "not Rust-native link success"
-        "not full Graph layout"
       ];
     }
   ];

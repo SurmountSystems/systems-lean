@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Unlicense
-# LLVM IR compose text (Track 2d): Lean module + Main + just recipe +
-# generator-owned out/llvm-ir/slake_compose.ll. Local unlock pin false;
+# LLVM IR compose text (Track 2d): dest Lean + dest IR
+# out/llvm-ir/slake_compose.ll. Local unlock pin false;
 # living hold unlock true (hold.nix). Compose is next layer after Mult..Graph
 # unit package (not a fifth unit of the same package).
 # Greppable: HOST-LLVM-COMPOSE-TEXT, SLAKE_LLVM_COMPOSE_TEXT_V0.
@@ -95,12 +95,6 @@
         "SystemsLean/IrProgram.lean"
         "SystemsLean/IrGraph.lean"
         "llvmUnlocked"
-      ];
-    }
-    {
-      rel = "just/llvm.just";
-      all = [
-        "llvm-compose-text:"
       ];
     }
   ];

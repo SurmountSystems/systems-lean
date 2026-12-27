@@ -11,7 +11,6 @@
     "src/systems/emit/slake_mult_subset.h"
     "out/llvm-ir/slake_mult.ll"
     "src/systems/SystemsLean/Mult.lean"
-    "just/llvm.just"
   ];
 
   contentSpecs = [
@@ -62,17 +61,6 @@
         "MULT-1"
         "MULT-OMEGA"
         "def name"
-      ];
-    }
-    {
-      rel = "just/llvm.just";
-      all = [
-        "abi-parity-smoke:"
-        "HOST-ABI-PARITY-SMOKE"
-        "SLAKE_ABI_PARITY_SMOKE_V0"
-        "not extern Rust stable"
-        "not link without classic FFI"
-        "not full Rust ABI"
       ];
     }
   ];

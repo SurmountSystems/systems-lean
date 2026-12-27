@@ -10,7 +10,9 @@
 # DualResidual residualFreeClaimed on the optional release surface is a
 # different flag. This gate locks ProductPath residualFreeClaimed false while
 # WIP emit still carries named managed residual, and it fails closed if the
-# measure drops the required forbidden tokens.
+# measure drops the required forbidden tokens. After both dest trees measure
+# zero on that list, residualFreeClaimed true is allowed. Git dest path is
+# src/systems/emit/slake_freestanding.c, not a builder stamp.
 # Missing WIP C is a violation. POSIX residual on WIP C is named remaining,
 # not a residualFreeClaimed flip.
 # No bash, no ripgrep, no Python.
@@ -57,7 +59,9 @@ let
     ++ (map (t:
       "WIP-EMIT-RESIDUAL-PRESENCE: residual-free-measure.nix dropped forbidden token ${t}"
     ) missingMeasureForbidden)
-    ++ (if productPathText != null && !(has productPathHeldFalse productPathText) then
+    ++ (if wipHasForbidden
+      && productPathText != null
+      && !(has productPathHeldFalse productPathText) then
       [ "WIP-EMIT-RESIDUAL-PRESENCE: ${productPathRel} missing ${productPathHeldFalse}" ]
     else
       [ ])
@@ -82,12 +86,14 @@ in
       "WIP-EMIT-RESIDUAL-PRESENCE failed (residual-free-measure.nix weakened)"
     else if productPathText == null then
       "WIP-EMIT-RESIDUAL-PRESENCE failed (ProductPath.lean missing)"
-    else if !(has productPathHeldFalse productPathText) then
+    else if wipHasForbidden && !(has productPathHeldFalse productPathText) then
       "WIP-EMIT-RESIDUAL-PRESENCE failed (ProductPath residualFreeClaimed not false)"
     else if wipHasForbidden && has productPathClaimedTrue productPathText then
       "WIP-EMIT-RESIDUAL-PRESENCE failed (ProductPath claimed free while WIP residual remains)"
     else if wipHasForbidden then
       "WIP-EMIT-RESIDUAL-PRESENCE green (measure forbidden list not weakened; WIP emit still names POSIX residual; ProductPath residualFreeClaimed stays false)"
+    else if has productPathClaimedTrue productPathText then
+      "WIP-EMIT-RESIDUAL-PRESENCE green (measure forbidden list not weakened; WIP emit has no listed managed residual; ProductPath residualFreeClaimed true)"
     else
       "WIP-EMIT-RESIDUAL-PRESENCE green (measure forbidden list not weakened; ProductPath residualFreeClaimed stays false; WIP emit has no listed managed residual; residualFreeClaimed still not claimed)";
 }

@@ -12,7 +12,6 @@
     "src/systems/SystemsLean/LlvmCfgUnitProduction.lean"
     "src/systems/SystemsLean/LlvmCfgHonesty.lean"
     "out/llvm-ir/slake_program_ssa.ll"
-    "just/llvm.just"
   ];
 
   contentSpecs = [
@@ -73,19 +72,6 @@
         "Not full CFG/dominance"
         "SSA-SHAPED"
         "EMPTY-PROGRAM-FAIL-CLOSED"
-      ];
-    }
-    {
-      rel = "just/llvm.just";
-      all = [
-        "program-cfg-production-deepen:"
-        "PROGRAM-CFG-PRODUCTION-DEEPEN"
-        "MULTI-UNIT-CFG-PRODUCTION-DEEPEN-PROGRAM"
-        "fixture tip fullBackend"
-        "not production opt"
-        "not full dominance"
-        "PROGRAM-MERGE-PHI-PREDS-FOUR"
-        "PROGRAM-SSA-CFG-DUAL-PIN"
       ];
     }
   ];

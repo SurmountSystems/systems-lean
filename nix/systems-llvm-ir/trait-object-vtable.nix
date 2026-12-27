@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Unlicense
 # Trait-object vtable layout dual-pin (fifty-ninth pin: slot 58 fifty-sixth Method).
-# Fail-closed if TraitObjectVtable.lean, the named fixture IR, or the
-# checkable writer recipe vanish. Does not require rustc/clang/llc.
-# Not FullBackend. Not product Rust under src/. Not occupancy 50.
-# Method mill lives in dest IR + Lean, not just/llvm-link-smoke.just.
+# Fail-closed if TraitObjectVtable.lean or the named fixture IR vanish.
+# Does not require rustc/clang/llc. Not FullBackend. Not product Rust under src/.
+# Not occupancy 50. Vtable tokens live in dest IR plus Lean.
+# Does not grep just recipe names.
 # Greppable: HOST-TRAIT-OBJECT-VTABLE, HOST-TRAIT-OBJECT-FAT,
 # SLAKE_TRAIT_OBJECT_VTABLE_V0, TRAIT-OBJECT-VTABLE-IR, TraitVPtr,
 # Vacant, VtblEntry::Vacant, TraitObjectFat, llvm-trait-object-vtable.
@@ -11,7 +11,6 @@
   requiredFiles = [
     "src/systems/SystemsLean/TraitObjectVtable.lean"
     "out/llvm-ir/trait-object-vtable.ll"
-    "just/llvm-link-smoke.just"
   ];
 
   contentSpecs = [
@@ -504,23 +503,6 @@
       forbidden = [
         "132 slots, 1056 bytes"
         "131 slots, 1048 bytes"
-      ];
-    }
-    {
-      rel = "just/llvm-link-smoke.just";
-      all = [
-        "llvm-trait-object-vtable:"
-        "llvm-trait-object-vtable-check:"
-        "HOST-TRAIT-OBJECT-VTABLE"
-        "HOST-TRAIT-OBJECT-FAT"
-        "SLAKE_TRAIT_OBJECT_VTABLE_V0"
-        "TRAIT-OBJECT-VTABLE-IR"
-        "TraitVPtr"
-        "Vacant"
-        "lean -R"
-        "not FullBackend"
-        "systems-llvm-ir"
-        "LLVM-LINK-SMOKE-THIN-V0"
       ];
     }
   ];

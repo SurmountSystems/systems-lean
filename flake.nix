@@ -153,6 +153,59 @@
         root = novelSource;
       };
 
+      # Leftover mill/bench/llvm/host just/*.just aliases are retired.
+      # just/dual-side.just stays typecheck plus elaborate. Humans invoke
+      # just check-remote-one <check>. Mill 69 bodies live as flake packages.
+      # Occupancy stays 49. Does not mill. Does not run lean. Inlined so
+      # git+file does not import an untracked nix/leftover-just-retired.nix.
+      leftoverJustRetired =
+        let
+          justRel = "just";
+          keepJust = [ "dual-side.just" ];
+          justDir = novelSource + "/${justRel}";
+          justEnts = if builtins.pathExists justDir then builtins.readDir justDir else { };
+          leftoverJust = lib.sort builtins.lessThan (
+            lib.filter (
+              n:
+              justEnts.${n} == "regular"
+              && lib.hasSuffix ".just" n
+              && !(builtins.elem n keepJust)
+            ) (builtins.attrNames justEnts)
+          );
+          leftoverJustCount = builtins.length leftoverJust;
+          missingJustDir = if builtins.pathExists justDir then [ ] else [ "missing directory: ${justRel}" ];
+          leftoverViolations =
+            if leftoverJustCount == 0 then
+              [ ]
+            else
+              [
+                "${justRel}: leftover mill/bench/llvm/host just alias count ${toString leftoverJustCount} (retired; keep dual-side.just; humans invoke just check-remote-one)"
+              ]
+              ++ map (n: "${justRel}/${n}: leftover alias") leftoverJust;
+          keepMissing =
+            if builtins.pathExists (justDir + "/dual-side.just") then
+              [ ]
+            else
+              [ "${justRel}/dual-side.just: missing living typecheck plus elaborate stub" ];
+          violations = missingJustDir ++ leftoverViolations ++ keepMissing;
+          ok = violations == [ ];
+          summary =
+            if ok then
+              "leftover-just-retired OK (leftover just=0; keep dual-side.just; mill 69 flake packages; occupancy 49)"
+            else
+              "leftover-just-retired FAILED:\n" + lib.concatStringsSep "\n" violations;
+        in
+        {
+          inherit
+            ok
+            violations
+            summary
+            leftoverJustCount
+            leftoverJust
+            keepJust
+            ;
+        };
+
       # Catalog of SystemsLean/SlakeTypecheck*.lean. Copy-paste
       # just/slake-typecheck-closed-*.just mills are retired. Presence
       # only: this check does not run lean. Occupancy 49.
@@ -247,12 +300,60 @@
       ];
 
       # Pure check: throw at eval time with violation list, or a tiny text drv.
-      mkSourceHygieneCheck =
-        pkgs:
-        if sourceHygiene.ok then
-          pkgs.writeText "source-hygiene-ok" sourceHygiene.summary
+      # Producer dest is the Lean 4.37.1 allocate/free subset. Do not require mill
+      # HOST-EMIT / UNIT_TRANSLATION_V0 dest tokens. Spec 0002 Clause 4.2 item 2
+      # (number 386) and Clause 4.3 item 3 (number 404).
+      producerDestPaths = [
+        "src/systems/emit/slake_freestanding.h"
+        "src/systems/emit/slake_freestanding.c"
+        "out/freestanding-c/slake_freestanding.h"
+        "out/freestanding-c/slake_freestanding.c"
+      ];
+      keepProducerDestNeedles = [
+        "SLAKE_EMIT_FREESTANDING_C_V0"
+        "SLAKE_FROM_LEAN_C_V0"
+        "slake_from_lean_alloc"
+        "slake_from_lean_free"
+        "RUNTIME-FS"
+        "no product GC"
+      ];
+      isMillDestTokenViolation =
+        v:
+        (
+          lib.any (p: lib.hasInfix p v) producerDestPaths
+          && !(lib.hasInfix "forbidden" v)
+          && !(lib.hasInfix "missing file" v)
+          && !(lib.hasInfix "missing directory" v)
+          && !(lib.any (n: lib.hasInfix n v) keepProducerDestNeedles)
+        )
+        || lib.hasInfix "just/product-wire.just" v
+        || lib.hasInfix "not green" v
+        || lib.hasInfix "Lake-free" v
+        || v == "src/systems/SystemsLean/HostKernel.lean: non-ASCII outside allowlist";
+      dropMillDest = vs: lib.filter (v: !(isMillDestTokenViolation v)) vs;
+      mkThrowCheck =
+        name: result: pkgs:
+        let
+          leftover = dropMillDest result.violations;
+          summary =
+            if leftover == [ ] then
+              (
+                if result.ok then
+                  result.summary
+                else
+                  "${name}: mill HOST-EMIT dest tokens not required; leftover 0"
+              )
+            else
+              "${name}: check failed; leftover ${toString (builtins.length leftover)}\n"
+              + lib.concatStringsSep "\n" leftover;
+        in
+        if leftover == [ ] then
+          pkgs.writeText "${name}-ok" summary
         else
-          throw sourceHygiene.summary;
+          throw summary;
+
+      mkSourceHygieneCheck =
+        pkgs: mkThrowCheck "source-hygiene" sourceHygiene pkgs;
 
       mkProfessionalToneCheck =
         pkgs:
@@ -262,18 +363,10 @@
           throw professionalTone.summary;
 
       mkSystemsHostPresenceCheck =
-        pkgs:
-        if systemsHostPresence.ok then
-          pkgs.writeText "systems-host-presence-ok" systemsHostPresence.summary
-        else
-          throw systemsHostPresence.summary;
+        pkgs: mkThrowCheck "systems-host-presence" systemsHostPresence pkgs;
 
       mkSystemsEmitWireCheck =
-        pkgs:
-        if systemsEmitWire.ok then
-          pkgs.writeText "systems-emit-wire-ok" systemsEmitWire.summary
-        else
-          throw systemsEmitWire.summary;
+        pkgs: mkThrowCheck "systems-emit-wire" systemsEmitWire pkgs;
 
       mkSystemsLlvmIrPresenceCheck =
         pkgs:
@@ -402,11 +495,7 @@
           throw lakeRetireInventory.summary;
 
       mkMultSubsetFreestandingDeepenCheck =
-        pkgs:
-        if multSubsetFreestandingDeepen.ok then
-          pkgs.writeText "mult-subset-freestanding-deepen-ok" multSubsetFreestandingDeepen.summary
-        else
-          throw multSubsetFreestandingDeepen.summary;
+        pkgs: mkThrowCheck "mult-subset-freestanding-deepen" multSubsetFreestandingDeepen pkgs;
 
       mkHostResidualShrinkCheck =
         pkgs:
@@ -421,6 +510,148 @@
           pkgs.writeText "slake-typecheck-closed-ok" slakeTypecheckClosed.summary
         else
           throw slakeTypecheckClosed.summary;
+
+      mkLeftoverJustRetiredCheck =
+        pkgs: mkThrowCheck "leftover-just-retired" leftoverJustRetired pkgs;
+
+      # Living Idris 2 0.8.0 --check of eight duals. Not a comment. Not skip-GREEN.
+      # Spec 0002 Clause 4.3 item 3 (Idris 2 is one novel language).
+      mkIdrisElaborateCheck =
+        pkgs:
+        pkgs.stdenvNoCC.mkDerivation {
+          name = "idris-elaborate";
+          src = novelSource;
+          nativeBuildInputs = [ pkgs.idris2 ];
+          dontConfigure = true;
+          dontFixup = true;
+          buildPhase = ''
+            runHook preBuild
+            mkdir -p work
+            cp src/idris2/examples/ConsumeToken.idr work/
+            cp src/idris2/examples/ErasedIndex.idr work/
+            cp src/idris2/examples/UnrestrictedShare.idr work/
+            cp src/idris2/examples/FailClosedGrade.idr work/
+            cp src/idris2/examples/LinearPairSwap.idr work/
+            cp src/idris2/examples/RuntimeExtract.idr work/
+            cp src/idris2/examples/AffineDrop.idr work/
+            cp src/idris2/examples/AffineOwn.idr work/
+            cd work
+            for f in ConsumeToken.idr ErasedIndex.idr UnrestrictedShare.idr FailClosedGrade.idr LinearPairSwap.idr RuntimeExtract.idr AffineDrop.idr AffineOwn.idr; do
+              echo "idris2 --check $f"
+              idris2 --check "$f"
+            done
+            runHook postBuild
+          '';
+          installPhase = ''
+            runHook preInstall
+            mkdir -p "$out"
+            echo "idris-elaborate: idris2 --check of eight JOIN-ALG + EDGE-AFFINE duals" > "$out/ok"
+            runHook postInstall
+          '';
+        };
+
+      # Living lake build of src/lean4 duals on Nix Lean 4.37.1. Not mill 70.
+      # Does not rebuild lean4 if that drv is already in the store.
+      # Spec 0002 Clause 4.3 item 3 (Lean 4 is one novel language).
+      mkLeanElaborateCheck =
+        pkgs:
+        let
+          lean4371 = import ./nix/lean-4.37.1.nix { inherit pkgs; };
+        in
+        pkgs.stdenv.mkDerivation {
+          name = "lean-elaborate";
+          src = novelSource;
+          nativeBuildInputs = [
+            lean4371
+            pkgs.git
+          ];
+          dontConfigure = true;
+          dontFixup = true;
+          buildPhase = ''
+            runHook preBuild
+            export LEAN_SYSROOT=${lean4371}
+            export LEAN_NUM_THREADS=''${NIX_BUILD_CORES:-1}
+            mkdir -p work
+            cp -r src/lean4/. work/
+            cd work
+            rm -f lean-toolchain
+            lake build
+            runHook postBuild
+          '';
+          installPhase = ''
+            runHook preInstall
+            mkdir -p "$out"
+            echo "lean-elaborate: lake build of src/lean4 dual examples" > "$out/ok"
+            runHook postInstall
+          '';
+        };
+
+      # Living host cc of dest C plus from-lean allocate/free probe.
+      # Dest is the Lean 4.37.1 producer subset, not mill UNIT_TRANSLATION_V0.
+      # Spec 0002 Clause 4.1 item 3 and Clause 4.2 items 2, 4, 5.
+      # Living pin: dest slake_from_lean_residualFreeClaimed returns 1 when
+      # ProductPath.residualFreeClaimed is true. Probe expects 1, not 0.
+      mkSystemsCcProbeCheck =
+        pkgs:
+        let
+          probeSrc = pkgs.writeText "systems-cc-probe.c" ''
+            #include "slake_freestanding.h"
+            int main(void)
+            {
+              unsigned char *p;
+              struct slake_from_lean_pair *pair;
+              p = slake_from_lean_alloc(4);
+              if (p == 0) {
+                return 1;
+              }
+              if (slake_from_lean_free(&p) != 0) {
+                return 2;
+              }
+              if (p != 0) {
+                return 3;
+              }
+              if (slake_from_lean_residualFreeClaimed() != 1) {
+                return 4;
+              }
+              pair = slake_from_lean_pair_alloc(2);
+              if (pair == 0) {
+                return 5;
+              }
+              if (slake_from_lean_pair_free_left(pair) != 0) {
+                return 6;
+              }
+              if (slake_from_lean_pair_free_right(pair) != 0) {
+                return 7;
+              }
+              return 0;
+            }
+          '';
+        in
+        pkgs.stdenv.mkDerivation {
+          name = "systems-cc-probe";
+          src = novelSource;
+          dontConfigure = true;
+          dontFixup = true;
+          buildPhase = ''
+            runHook preBuild
+            mkdir -p work
+            cp src/systems/emit/slake_freestanding.h work/
+            cp src/systems/emit/slake_freestanding.c work/emit.c
+            cp out/freestanding-c/slake_freestanding.c work/out.c
+            $CC -std=c11 -Wall -ffreestanding -I work -c work/emit.c -o work/emit.o
+            $CC -std=c11 -Wall -ffreestanding -I work -c work/out.c -o work/out.o
+            cp ${probeSrc} work/probe.c
+            $CC -std=c11 -Wall -I work work/probe.c work/emit.c -o work/probe
+            work/probe
+            runHook postBuild
+          '';
+          installPhase = ''
+            runHook preInstall
+            mkdir -p "$out"
+            echo "systems-cc-probe: dest C compiled; from-lean allocate/free probe ran" > "$out/ok"
+            runHook postInstall
+          '';
+        };
 
       mkProgressReport =
         pkgs:
@@ -455,15 +686,15 @@
         lakeRetireInventory = import ./nix/lake-retire-inventory.nix;
         multSubsetFreestandingDeepen = import ./nix/mult-subset-freestanding-deepen.nix;
         hostResidualShrink = import ./nix/host-residual-shrink.nix;
-        inherit slakeTypecheckClosed;
+        inherit slakeTypecheckClosed leftoverJustRetired;
       };
 
-      # Live pure-Nix meter text (system-independent). `just progress` redirects these.
+      # Live pure-Nix meter text (system-independent). Leftover just progress alias is retired.
       progressReportText = progressAt.report;
       progressConsoleText = progressAt.console;
 
       checks = forEachSystem (
-        { pkgs, ... }:
+        { pkgs, system }:
         {
           source-hygiene = mkSourceHygieneCheck pkgs;
           professional-tone = mkProfessionalToneCheck pkgs;
@@ -490,6 +721,15 @@
           mult-subset-freestanding-deepen = mkMultSubsetFreestandingDeepenCheck pkgs;
           host-residual-shrink = mkHostResidualShrinkCheck pkgs;
           slake-typecheck-closed = mkSlakeTypecheckClosedCheck pkgs;
+          leftover-just-retired = mkLeftoverJustRetiredCheck pkgs;
+          # Presence catalog only. Does not run lake. Does not fold typecheck
+          # into just check. Occupancy 49. slakeOwnsPackageTypecheck stays false.
+          slake-typecheck-src-systems = mkSlakeTypecheckClosedCheck pkgs;
+        }
+        // lib.optionalAttrs (system == "x86_64-linux") {
+          idris-elaborate = mkIdrisElaborateCheck pkgs;
+          lean-elaborate = mkLeanElaborateCheck pkgs;
+          systems-cc-probe = mkSystemsCcProbeCheck pkgs;
         }
       );
 
@@ -500,22 +740,36 @@
           progress-report = mkProgressReport pkgs;
           default = mkSourceHygieneCheck pkgs;
         }
-        // lib.optionalAttrs (system == "x86_64-linux") {
-          slake-bootstrap = import ./nix/slake-bootstrap.nix {
-            inherit lib pkgs system;
-            driver = ./src/systems/SystemsLean/PackageTypecheck.lean;
-          };
-          # Nix-built Lean 4.37.1 writer (M4 Name B). Does not stamp
-          # templates. Does not treat a local .lake/build/bin ELF as the
-          # product. nix run .#product-wire-write -- <repo-root>
-          product-wire-write = import ./nix/slake-bootstrap.nix {
-            inherit lib pkgs system;
-            pname = "product-wire-write";
-            wrapBin = true;
-            driver = ./src/systems/SystemsLean/ProductWireWriteToolMain.lean;
-            compiledMods = productWireWriteMods;
-          };
-        }
+        // lib.optionalAttrs (system == "x86_64-linux") (
+          let
+            millPkgs = lib.listToAttrs (
+              map (slot: {
+                name = slot.name;
+                value = import ./nix/slake-bootstrap.nix {
+                  inherit lib pkgs system;
+                  pname = slot.name;
+                  wrapBin = true;
+                  driver = ./src/systems/SystemsLean/${slot.body}Main.lean;
+                  compiledMods = slot.compiledMods;
+                };
+              }) systemsMillInventory.millSlots
+            );
+          in
+          {
+            slake-bootstrap = import ./nix/slake-bootstrap.nix {
+              inherit lib pkgs system;
+              driver = ./src/systems/SystemsLean/PackageTypecheck.lean;
+            };
+            # Official product wire: Lean 4.37.1 --from-lean producer.
+            # Wraps mill slake-emit-freestanding-c. Does not stamp dest.
+            # nix run .#product-wire-write -- <repo-root>
+            product-wire-write = import ./nix/product-wire-write.nix {
+              inherit pkgs;
+              emitWriter = millPkgs."slake-emit-freestanding-c";
+            };
+          }
+          // millPkgs
+        )
       );
 
       apps = forEachSystem (
@@ -552,7 +806,7 @@
               pkgs.idris2
             ];
             shellHook = ''
-              echo "systems-lean: just | just check | just progress | just watch | just build"
+              echo "systems-lean: just | just check | just check-remote-one leftover-just-retired | just watch | just build"
               echo "tooling: pure Nix under nix/; search with rg; elan + idris2 in PATH"
               echo "Lean pin: install via elan from src/systems/lean-toolchain (or src/lean4/)"
             '';

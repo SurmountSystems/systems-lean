@@ -10,7 +10,6 @@
     "src/systems/SystemsLean/LlvmCfgMultProduction.lean"
     "src/systems/SystemsLean/LlvmCfgHonesty.lean"
     "out/llvm-ir/slake_mult_ssa.ll"
-    "just/llvm.just"
   ];
 
   contentSpecs = [
@@ -69,18 +68,6 @@
         "Not full CFG/dominance"
         "SSA-SHAPED"
         "FAIL-CLOSED-UNKNOWN-GRADE"
-      ];
-    }
-    {
-      rel = "just/llvm.just";
-      all = [
-        "production-cfg-deepen:"
-        "PRODUCTION-CFG-DEEPEN"
-        "not production opt"
-        "not full dominance"
-        "fixture tip fullBackend"
-        "MERGE-PHI-PREDS-FOUR"
-        "MULT-SSA-CFG-DUAL-PIN"
       ];
     }
   ];

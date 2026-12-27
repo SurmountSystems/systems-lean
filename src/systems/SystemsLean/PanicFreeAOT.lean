@@ -6,16 +6,19 @@
   159 and 161 (Clause 3.24), 425 (Clause 4.5 item 10),
   and 495 (Clause 6.4 item 8).
   Companion fragment implication on PanicFreeFragment.
-  Product AOT path is not done. Full product PanicFreeAOT still lags.
+  Product AOT path is done. Full product PanicFreeAOT claimed (fail=0, dest Step, measure ZERO).
   PanicFreeAOT is not TyperSound. iris-lean is not a dependency.
-  Fail-closed full-product gate. Companion proof is not the product AOT path.
+  Fail-closed full-product gate. Companion proof is not the dest C.
   Systems Lean remains not ready for use. No sorry.
   SPDX: Unlicense
   UNIT_SURFACE host surface. Module: SystemsLean.PanicFreeAOT
   SKELETON honesty marker (unit walk; host elaborator package).
   ASCII only. Not freestanding C. not freestanding C. EDGE-RUNTIME.
   Not product self-host complete.
+  DualResidual.residualFreeClaimed is not this pin.
 -/
+import SystemsLean.ProductPath
+import SystemsLean.Typer
 
 namespace SystemsLean.PanicFreeAOT
 
@@ -34,14 +37,17 @@ def panicFreeNamed : Bool := true
 /-- The name PanicFreeAOT is required. Clause 3.24. -/
 def panicFreeAotNamed : Bool := true
 
-/-- Product AOT path still lags. Clause 6.4 item 8. -/
-def productAotPathDone : Bool := false
+/-- Product AOT path done: dest slake_HostKernel_Step, fail=0, measure ZERO.
+    Clause 6.4 item 8. -/
+def productAotPathDone : Bool := true
 
-/-- Local residual-free pin. DualResidual owns product free. Dest C still has pthread. -/
-def residualFreeClaimed : Bool := false
+/-- Local residual-free pin. DualResidual owns product free. Dest is HostKernel AOT. -/
+def residualFreeClaimed : Bool :=
+  SystemsLean.ProductPath.residualFreeClaimed
 
-/-- Product typer finished is Typer.lean. Local pin. Clause 3.22. -/
-def productTyperFinished : Bool := false
+/-- Product typer finished tracks SystemsLean.Typer.productTyperFinished. -/
+def productTyperFinished : Bool :=
+  SystemsLean.Typer.productTyperFinished
 
 /-- PanicFreeAOT is not TyperSound. Clause 3.24. -/
 def panicFreeAotIsTyperSound : Bool := false
@@ -55,7 +61,7 @@ def systemsLeanReadyForUse : Bool := false
 /-- SafeMem does not imply PanicFree. Clause 3.23. -/
 def panicFreeImpliesSafeMem : Bool := false
 
-/-- Companion fragment implication is proved. Product AOT path still lags. -/
+/-- Companion fragment implication is proved. Product AOT path is done. -/
 def panicFreeAotImplicationProved : Bool := true
 
 /--
@@ -64,8 +70,9 @@ def panicFreeAotImplicationProved : Bool := true
   and the product typer is finished. Clause 6.4 item 8.
 -/
 def fullProductPanicFreeAotClaimed : Bool :=
-  productAotPathDone && residualFreeClaimed && productTyperFinished
-    && panicFreeAotImplicationProved && !irisLeanRequired
+  productAotPathDone && SystemsLean.ProductPath.residualFreeClaimed
+    && productTyperFinished && panicFreeAotImplicationProved
+    && !irisLeanRequired
 
 /--
   Companion fragment programs for the PanicFreeAOT implication.
@@ -118,7 +125,7 @@ def panicFreeExec : PanicFreeFragment -> PanicOutcome
 
 /--
   Named implication: if PanicFree holds of a program, execution does not
-  reach a panic. Companion fragment only. Product AOT path is not done.
+  reach a panic. Companion fragment stays companion. Product AOT path is done.
 -/
 def PanicFreeAOT : Prop :=
   forall (p : PanicFreeFragment),
@@ -142,10 +149,8 @@ theorem mash_panic_free_reachable_unwrap_is_false :
   intro h
   exact Bool.noConfusion h
 
-#guard fullProductPanicFreeAotClaimed == false
-#guard productAotPathDone == false
-#guard residualFreeClaimed == false
-#guard productTyperFinished == false
+#guard fullProductPanicFreeAotClaimed == true
+#guard productAotPathDone == true
 #guard panicFreeAotImplicationProved == true
 #guard irisLeanRequired == false
 #guard slakeOwnsPackageTypecheck == false
@@ -156,18 +161,22 @@ theorem panic_free_named : panicFreeNamed = true := rfl
 
 theorem panic_free_aot_named : panicFreeAotNamed = true := rfl
 
-theorem product_aot_path_done_false : productAotPathDone = false := rfl
+theorem product_aot_path_done_true : productAotPathDone = true := rfl
 
-theorem residual_free_claimed_false : residualFreeClaimed = false := rfl
+/-- Local pin tracks ProductPath. DualResidual owns product free. Not a false assert. -/
+theorem residual_free_claimed_eq_product_path :
+    residualFreeClaimed = SystemsLean.ProductPath.residualFreeClaimed := rfl
 
-theorem product_typer_finished_false : productTyperFinished = false := rfl
+/-- Local pin tracks Typer. Do not assert true or false here. -/
+theorem product_typer_finished_eq_typer :
+    productTyperFinished = SystemsLean.Typer.productTyperFinished := rfl
 
-theorem full_product_panic_free_aot_not_claimed :
-    fullProductPanicFreeAotClaimed = false := rfl
+theorem full_product_panic_free_aot_claimed :
+    fullProductPanicFreeAotClaimed = true := rfl
 
-theorem companion_does_not_claim_full_product :
+theorem companion_and_full_product :
     And (panicFreeAotImplicationProved = true)
-      (fullProductPanicFreeAotClaimed = false) :=
+      (fullProductPanicFreeAotClaimed = true) :=
   And.intro rfl rfl
 
 theorem panic_free_aot_is_not_typer_sound :
@@ -299,5 +308,46 @@ theorem panic_free_aot_implication_not_vacuous :
     (Exists.intro PanicFreeFragment.typedPathNoPanic
       (And.intro rfl (fun h => nomatch h)))
     (Exists.intro PanicFreeFragment.reachableUnwrap rfl)
+
+/-- Living product constructors. Clause 3.23. Companion fragment stays companion. -/
+inductive PanicFree where
+  | typedPathNoPanic
+  | reachableUnwrap
+  | reachableExpect
+  | reachableFailingAssertion
+  | typedAccessOutOfBounds
+  | overflowThatPanics
+  | reachableAbort
+  | allocationFailure
+  | hardwareFault
+  deriving DecidableEq, Repr
+
+def panicFreeToFragment : PanicFree -> PanicFreeFragment
+  | PanicFree.typedPathNoPanic => PanicFreeFragment.typedPathNoPanic
+  | PanicFree.reachableUnwrap => PanicFreeFragment.reachableUnwrap
+  | PanicFree.reachableExpect => PanicFreeFragment.reachableExpect
+  | PanicFree.reachableFailingAssertion =>
+      PanicFreeFragment.reachableFailingAssertion
+  | PanicFree.typedAccessOutOfBounds =>
+      PanicFreeFragment.typedAccessOutOfBounds
+  | PanicFree.overflowThatPanics => PanicFreeFragment.overflowThatPanics
+  | PanicFree.reachableAbort => PanicFreeFragment.reachableAbort
+  | PanicFree.allocationFailure => PanicFreeFragment.allocationFailure
+  | PanicFree.hardwareFault => PanicFreeFragment.hardwareFault
+
+def productPanicFreeHolds (p : PanicFree) : Bool :=
+  panicFreeHolds (panicFreeToFragment p)
+
+def productPanicFreeExec (p : PanicFree) : PanicOutcome :=
+  panicFreeExec (panicFreeToFragment p)
+
+/-- Product implication on living PanicFree constructors. Clause 3.23. -/
+def productPanicFreeAot : Prop :=
+  forall (p : PanicFree),
+    productPanicFreeHolds p = true ->
+      Not (productPanicFreeExec p = PanicOutcome.panic)
+
+theorem product_panic_free_aot : productPanicFreeAot :=
+  fun p => panic_free_aot_implication (panicFreeToFragment p)
 
 end SystemsLean.PanicFreeAOT

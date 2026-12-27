@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Unlicense
-# LLVM Compose SSA lower partial: Lean module + Main + just recipe +
-# generator-owned out/llvm-ir/slake_compose_ssa.ll. Local unlock pin false;
+# LLVM Compose SSA lower partial: dest Lean + dest IR
+# out/llvm-ir/slake_compose_ssa.ll. Local unlock pin false;
 # living hold unlock true (hold.nix). Full backend claim stays false.
 # Compose-band SSA-shaped IR only (block labels + phi + mint/consume defs).
 # Greppable: HOST-LLVM-COMPOSE-SSA, SLAKE_LLVM_COMPOSE_SSA_V0, SSA-SHAPED.
@@ -8,7 +8,6 @@
   requiredFiles = [
     "src/systems/SystemsLean/LlvmComposeSsa.lean"
     "src/systems/SystemsLean/LlvmComposeSsaMain.lean"
-    "just/llvm-ssa.just"
     "out/llvm-ir/slake_compose_ssa.ll"
   ];
 
@@ -84,14 +83,6 @@
         "llvmUnlocked"
         "Not production LLVM backend"
         "Not full CFG/dominance"
-      ];
-    }
-    {
-      rel = "just/llvm-ssa.just";
-      all = [
-        "llvm-compose-ssa:"
-        "HOST-LLVM-COMPOSE-SSA"
-        "SLAKE_LLVM_COMPOSE_SSA_V0"
       ];
     }
   ];

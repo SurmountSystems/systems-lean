@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Unlicense
-# LLVM Linear SSA lower partial: Lean module + Main + just recipe +
-# generator-owned out/llvm-ir/slake_linear_ssa.ll. Local unlock pin false;
+# LLVM Linear SSA lower partial: dest Lean + dest IR
+# out/llvm-ir/slake_linear_ssa.ll. Local unlock pin false;
 # living hold unlock true (hold.nix). Full backend claim stays false.
 # Linear-band SSA-shaped IR only (block labels + phi + ordered kernel defs).
 # Greppable: HOST-LLVM-LINEAR-SSA, SLAKE_LLVM_LINEAR_SSA_V0, SSA-SHAPED.
@@ -79,14 +79,6 @@
         "llvmUnlocked"
         "Not production LLVM backend"
         "Not full CFG/dominance"
-      ];
-    }
-    {
-      rel = "just/llvm.just";
-      all = [
-        "llvm-linear-ssa:"
-        "HOST-LLVM-LINEAR-SSA"
-        "SLAKE_LLVM_LINEAR_SSA_V0"
       ];
     }
   ];

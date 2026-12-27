@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: Unlicense
 # Pure Nix slake-host-tool-elf presence: dest path, tokens, fail-closed policy.
-# Live lean --run dest-missing is not a pure derivation of an ELF. Thin just
-# wrapper evals this module then runs lean --run on the Lean checker.
-# Dest is out/slake-host-tool-elf/slake-freestanding-self-host-complete.
+# Live lean --run dest-missing is not a pure derivation of an ELF. Humans
+# invoke just check-remote-one slake-host-tool-elf. Dest is
+# out/slake-host-tool-elf/slake-freestanding-self-host-complete.
 # Dest ELF must not exist yet. Do not fake an ELF. Not mill leanc.
 # Not remill mill 69. Not slake-hello clang wrap. Occupancy stays 49.
 # Policy: fail-closed dest-missing. Dest not slake-hello. Dest not
 # first-host-tool. Dest not leanc.
 # This check does not read a dest ELF. Does not claim Lake-gone.
 # FullHost stays false. slakeOwnsPackageTypecheck stays false.
+# Leftover just/slake-host-tool-elf.just alias is retired.
 #
 #   import ./slake-host-tool-elf.nix { inherit lib; root = novelSourceOrRepo; }
 #   -> { ok, violations, summary, destRel }
@@ -24,7 +25,7 @@ let
   measureFieldsX86Rel = "src/systems/SystemsLean/SlakeHostToolElfMeasureFieldsX86.lean";
   measureRelocRel = "src/systems/SystemsLean/SlakeHostToolElfMeasureReloc.lean";
   completeOkRel = "src/systems/SystemsLean/SlakeHostToolElfCompleteOk.lean";
-  justRel = "just/slake-host-tool-elf.just";
+  leftoverJustRel = "just/slake-host-tool-elf.just";
   sourceMainRel = "src/systems/SystemsLean/SelfHostCompleteMain.lean";
 
   exists = rel: builtins.pathExists (root + "/${rel}");
@@ -223,25 +224,11 @@ let
     "not mill leanc"
   ];
 
-  justContent = readRel justRel;
-  justTokens = [
-    "fail closed"
-    "lean -R"
-    destRel
-    "not mill leanc"
-    "nix/slake-host-tool-elf.nix"
-    "SLAKE_HOST_TOOL_ELF_V0"
-    "do not clang"
-    "HOST-HOST-TOOL-ELF-LINK"
-    "SlakeHostToolElfLink.lean"
-    "SlakeHostToolElfMeasure.lean"
-    "SlakeHostToolElfMeasureFields.lean"
-    "SlakeHostToolElfMeasureGreen.lean"
-    "SlakeHostToolElfMeasureX86.lean"
-    "SlakeHostToolElfMeasureFieldsX86.lean"
-    "SlakeHostToolElfMeasureReloc.lean"
-    "SlakeHostToolElfCompleteOk.lean"
-  ];
+  leftoverJustViolations =
+    if exists leftoverJustRel then
+      [ "${leftoverJustRel}: leftover alias (retired; dest is dest Lean + flake check slake-host-tool-elf)" ]
+    else
+      [ ];
 
   violations =
     destViolations
@@ -254,7 +241,6 @@ let
     ++ missingFile measureFieldsX86Rel
     ++ missingFile measureRelocRel
     ++ missingFile completeOkRel
-    ++ missingFile justRel
     ++ missingFile sourceMainRel
     ++ tokenMiss printerRel printerContent printerTokens
     ++ tokenMiss linkRel linkContent linkTokens
@@ -265,12 +251,12 @@ let
     ++ tokenMiss measureFieldsX86Rel measureFieldsX86Content measureFieldsX86Tokens
     ++ tokenMiss measureRelocRel measureRelocContent measureRelocTokens
     ++ tokenMiss completeOkRel completeOkContent completeOkTokens
-    ++ tokenMiss justRel justContent justTokens;
+    ++ leftoverJustViolations;
 
   ok = violations == [ ];
   summary =
     if ok then
-      "slake-host-tool-elf OK (dest=${destRel}; not mill leanc; not slake-hello; lean --run dest ET_EXEC is just glue, not a pure derivation; occupancy 49)"
+      "slake-host-tool-elf OK (dest=${destRel}; not mill leanc; not slake-hello; leftover just alias retired; occupancy 49)"
     else
       "slake-host-tool-elf FAILED:\n" + lib.concatStringsSep "\n" violations;
 in
@@ -289,7 +275,7 @@ in
     measureFieldsX86Rel
     measureRelocRel
     completeOkRel
-    justRel
+    leftoverJustRel
     sourceMainRel
     ;
 }

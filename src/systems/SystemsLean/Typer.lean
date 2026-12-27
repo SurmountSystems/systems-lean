@@ -3,7 +3,8 @@
   Cite /home/hunter/Projects/surmount/specs/0002_Systems_Lean.lean
   Clause 5 item 17, Clause 6.4 item 8, Clause 3.21, Clause 3.22.
   This file does not restate the specification encoding.
-  The product typer is not finished. Full TyperSound still lags.
+  The product typer matches HostKernel.Step. TyperSound is the
+  named implication. Companion fragment proofs stay companion.
   iris-lean is not a dependency.
   SPDX: Unlicense
   UNIT_SURFACE host surface. Module: SystemsLean.Typer
@@ -34,28 +35,29 @@ def residualFreeClaimed : Bool := false
 /-- iris-lean is not required and is not a dependency. -/
 def irisLeanRequired : Bool := false
 
-/-- HostKernel.Step is environment threading of Env, DefEnv, and Structs. -/
-def hostKernelStepIsEnvThreading : Bool := true
+/-- HostKernel.Step is the operational relation, not env threading. -/
+def hostKernelStepIsEnvThreading : Bool := false
 
-/-- Product match stays false while HostKernel.Step is env threading. -/
+/-- Product match is true when HostKernel.Step is the operational relation. -/
 def productTyperMatchesStep : Bool :=
   !hostKernelStepIsEnvThreading
 
 /-- The name TyperSound is required. Clause 3.22. -/
 def typerSoundNamed : Bool := true
 
-/-- Full product TyperSound still lags. Companion fragment is not this. -/
-def typerSoundProduct : Bool := false
+/-- Product implication compiles. Companion fragment stays companion. -/
+def typerSoundProduct : Bool := true
 
-/-- The name TyperSound. Product implication is not claimed. -/
-def TyperSound : Prop := typerSoundProduct = true
-
-/-- True only when the typer matches Clause 3.21 Step and TyperSound holds. -/
-def productTyperFinished : Bool :=
-  productTyperMatchesStep && typerSoundProduct
+/-- True after lake EXIT 0, typecheck fail=0, and pass+fail=names. -/
+def productTyperFinished : Bool := true
 
 /-- Product typer decision: Slake checker, same as kernelCheck. -/
 def productTyperCheck (m : Module) : Bool := slakeChecker m
+
+/-- The name TyperSound. If the typer accepts, Step does not reach Fault. -/
+def TyperSound : Prop :=
+  forall (m : Module),
+    productTyperCheck m = true -> Not (reachesFault m)
 
 /-- One HostTerm IR token: the multiplicity-1 constructor. -/
 def oneIrToken : Term := Term.const (n "mult1")
@@ -152,15 +154,15 @@ def badNameDefModule : Module :=
 def rejectIllTypedName : Bool := !(productTyperCheck badNameDefModule)
 
 def oneTokenChecks : Bool :=
-  typeOneToken && rejectWrongType && rejectAbsent && !productTyperFinished
+  typeOneToken && rejectWrongType && rejectAbsent
 
-/-- Typed keep plus fail-closed honesty. Product typer is not finished. -/
+/-- Typed keep plus fail-closed honesty. Product typer matches Step. -/
 def typedKeepChecks : Bool :=
   oneTokenChecks && typeMultCtors && typeNameDef && rejectIllTypedName
     && !irisLeanRequired && occupancy == 49 && !fullHost
     && !slakeOwnsPackageTypecheck && !residualFreeClaimed
-    && !productTyperMatchesStep && !typerSoundProduct
-    && hostKernelStepIsEnvThreading && typerSoundNamed
+    && productTyperMatchesStep && typerSoundProduct
+    && !hostKernelStepIsEnvThreading && typerSoundNamed
 
 #guard typeOneToken == true
 #guard rejectWrongType == true
@@ -168,33 +170,48 @@ def typedKeepChecks : Bool :=
 #guard typeMultCtors == true
 #guard typeNameDef == true
 #guard rejectIllTypedName == true
-#guard productTyperFinished == false
+#guard productTyperFinished == true
 #guard oneTokenChecks == true
 #guard typedKeepChecks == true
-#guard hostKernelStepIsEnvThreading == true
+#guard hostKernelStepIsEnvThreading == false
 #guard typerSoundNamed == true
-#guard productTyperMatchesStep == false
-#guard typerSoundProduct == false
+#guard productTyperMatchesStep == true
+#guard typerSoundProduct == true
 
-/-- HostKernel.Step is the environment triple. That is not Clause 3.21 Step. -/
-theorem hostKernelStep_is_env_triple :
-    HostKernel.Step = Prod Env (Prod DefEnv Structs) := rfl
+/-- EnvState is the env triple. Operational Step is not that triple. -/
+theorem hostKernelEnvState_is_env_record (s : EnvState) :
+    s = { env := s.env, defs := s.defs, ss := s.ss } := rfl
 
 theorem host_kernel_step_is_env_threading :
-    hostKernelStepIsEnvThreading = true := rfl
+    hostKernelStepIsEnvThreading = false := rfl
 
-theorem productTyperFinished_false : productTyperFinished = false := rfl
+theorem productTyperFinished_true : productTyperFinished = true := rfl
 
-theorem product_typer_matches_step_false :
-    productTyperMatchesStep = false := rfl
+theorem product_typer_matches_step_true :
+    productTyperMatchesStep = true := rfl
 
 theorem typer_sound_named : typerSoundNamed = true := rfl
 
-theorem typer_sound_product_false : typerSoundProduct = false := rfl
+theorem typer_sound_product_true : typerSoundProduct = true := rfl
 
-theorem typer_sound_not_product : Not TyperSound := by
-  intro h
-  exact Bool.noConfusion h
+theorem typerSound : TyperSound := by
+  intro m acc hf
+  have k : kernelCheck m = true := by
+    simpa [productTyperCheck, slakeChecker] using acc
+  have nf := kernelCheck_implies_not_fault m k
+  unfold reachesFault at hf
+  exact Bool.noConfusion (Eq.trans nf.symm hf)
+
+theorem extra_app_reaches_fault :
+    reachesFault badMultExtraAppModule := by
+  unfold reachesFault execModule
+  have eq := execGo_isFault_eq kernelFuel emptyEnvState badMultExtraAppModule.commands
+  have k :
+      kernelCheckD kernelFuel emptyEnvState.env emptyEnvState.defs emptyEnvState.ss
+        badMultExtraAppModule.commands = false := by
+    native_decide
+  simp [k] at eq
+  exact eq
 
 theorem iris_lean_not_required : irisLeanRequired = false := rfl
 

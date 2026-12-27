@@ -14,7 +14,6 @@
     "src/systems/SystemsLean/LlvmCfgHonesty.lean"
     "src/systems/SystemsLean/LlvmCfgFixture.lean"
     "out/llvm-ir/slake_mult_ssa.ll"
-    "just/llvm.just"
   ];
 
   contentSpecs = [
@@ -78,18 +77,6 @@
         "phi i32 [ %t0, %bb_mult0 ], [ %t1, %bb_mult1 ], [ %t2, %bb_omega ], [ -1, %bb_reject ]"
         "Not production LLVM backend"
         "Not full CFG/dominance"
-      ];
-    }
-    {
-      rel = "just/llvm.just";
-      all = [
-        "mult-dominance-frontier-deepen:"
-        "MULT-DOMINANCE-FRONTIER-DEEPEN"
-        "MULT-DF-COMPUTED"
-        "MULT-DF-ALGORITHM-OK"
-        "not production opt"
-        "not full dominance"
-        "fixture tip fullBackend"
       ];
     }
   ];

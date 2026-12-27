@@ -55,11 +55,5 @@
         "llvmUnlocked"
       ];
     }
-    {
-      rel = "just/llvm.just";
-      all = [
-        "llvm-emit-path:"
-      ];
-    }
   ];
 }

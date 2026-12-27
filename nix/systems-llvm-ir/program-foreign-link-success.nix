@@ -22,7 +22,6 @@
     "src/systems/emit/slake_program_subset.h"
     "out/llvm-ir/slake_program.ll"
     "out/llvm-ir/slake_program_ssa.ll"
-    "just/llvm.just"
   ];
 
   contentSpecs = [
@@ -136,18 +135,6 @@
         "isWellTyped"
         "ORDERED-IR-PROGRAM"
         "EMPTY-PROGRAM-FAIL-CLOSED"
-      ];
-    }
-    {
-      rel = "just/llvm.just";
-      all = [
-        "program-foreign-link-success:"
-        "HOST-PROGRAM-FOREIGN-LINK"
-        "SLAKE_PROGRAM_FOREIGN_LINK_SUCCESS_V0"
-        "PROGRAM-FOREIGN-LINK-SUCCESS"
-        "PROGRAM-FOREIGN-DUAL-AGREEMENT"
-        "not Graph foreign link"
-        "not full backend"
       ];
     }
   ];

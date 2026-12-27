@@ -11,7 +11,6 @@
     "src/systems/SystemsLean/LlvmCfgGeneral.lean"
     "src/systems/SystemsLean/LlvmCfgHonesty.lean"
     "src/systems/SystemsLean/LlvmCfgFixture.lean"
-    "just/llvm.just"
   ];
 
   contentSpecs = [
@@ -72,20 +71,6 @@
         "fullLlvmBarEvidencePartial"
       ];
       forbidden = [ ];
-    }
-    {
-      rel = "just/llvm.just";
-      all = [
-        "general-program-cfg-partial:"
-        "GENERAL-CFG-CONSTRUCTION-PARTIAL"
-        "not production opt"
-        "not full dominance"
-        "fixture tip fullBackend"
-        "UNIT-DIAMONDS-ONLY"
-        "generalCfgConstructionPartial"
-        "fullLlvmBarEvidencePartial"
-        "FULL-LLVM-BAR-EVIDENCE-PARTIAL"
-      ];
     }
   ];
 }
