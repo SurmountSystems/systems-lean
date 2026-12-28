@@ -28,7 +28,8 @@
   hostTermBadEmptyName, hostTermBadIndZeroCtor, hostTermBadMatchEmpty,
   hostTermHostElaboratorResidualRemains, hostTermDoesNotClaimPeerGreen,
   HOST-TERM-SMOKE, HOST-TERM-THEOREM, hostTermReady_true, multFixtureModule,
-  isWellFormed, UNIT_SURFACE host surface, MULT-0, MULT-1, MULT-OMEGA.
+  isWellFormed, isCtor0Match, UNIT_SURFACE host surface, MULT-0, MULT-1,
+  MULT-OMEGA.
   Module: SystemsLean.HostTerm
   Short role name (not ProductPath* kitchen-sink).
   Dual evidence: Lean structural pins + theorems / examples (lake build).
@@ -155,6 +156,7 @@ inductive Term where
   | none_
   | match_ (scrut : Term) (arms : List (Prod Pat Term))
   | ite (c : Term) (t : Term) (e : Term)
+  | let_ (name : Name) (value : Term) (body : Term)
   | structLit (fields : List (Prod Name Term))
   | decideEq (lhs : Term) (rhs : Term)
   | proj (obj : Term) (field : Name)
@@ -180,6 +182,8 @@ def termOkN : Nat -> Term -> Bool
         && armsOk n arms
   | Nat.succ n, Term.ite c t e =>
       termOkN n c && termOkN n t && termOkN n e
+  | Nat.succ n, Term.let_ x v b =>
+      nameOk x && termOkN n v && termOkN n b
   | Nat.succ n, Term.structLit fs =>
       !fs.isEmpty && structLitOk n fs
   | Nat.succ n, Term.decideEq a b =>
@@ -200,6 +204,75 @@ where
 
 /-- Term well-formed (fail closed on empty names / empty match). -/
 def termOk (t : Term) : Bool := termOkN termFuel t
+
+/-- True when the term is a fun / by / do / proof-kw encoding.
+    HostTerm has no fun constructor. Nested Term.app of those heads.
+    Fuel like termOkN: List.any on match arms is not structural.
+    Cite /home/hunter/Projects/surmount/specs/0002_Systems_Lean.md
+    Clause 3.2 and Clause 6.3. -/
+def isFunByBodyN : Nat -> Term -> Bool
+  | 0, _ => false
+  | Nat.succ _, Term.const x =>
+      x.raw == "fun" || x.raw == "by" || x.raw == "do"
+        || x.raw == "decide" || x.raw == "native_decide" || x.raw == "rfl"
+  | Nat.succ n, Term.app f a => isFunByBodyN n f || isFunByBodyN n a
+  | Nat.succ _, Term.var _ => false
+  | Nat.succ _, Term.litNat _ => false
+  | Nat.succ _, Term.litString _ => false
+  | Nat.succ _, Term.litBool _ => false
+  | Nat.succ n, Term.some_ t => isFunByBodyN n t
+  | Nat.succ _, Term.none_ => false
+  | Nat.succ n, Term.match_ s arms =>
+      isFunByBodyN n s || armsFunBy n arms
+  | Nat.succ n, Term.ite c t e =>
+      isFunByBodyN n c || isFunByBodyN n t || isFunByBodyN n e
+  | Nat.succ n, Term.let_ _ v b =>
+      isFunByBodyN n v || isFunByBodyN n b
+  | Nat.succ n, Term.structLit fs => fieldsFunBy n fs
+  | Nat.succ n, Term.decideEq a b => isFunByBodyN n a || isFunByBodyN n b
+  | Nat.succ n, Term.proj o _ => isFunByBodyN n o
+where
+  armsFunBy : Nat -> List (Prod Pat Term) -> Bool
+    | _, [] => false
+    | 0, _ => false
+    | Nat.succ n, (_, body) :: rest =>
+        isFunByBodyN n body || armsFunBy n rest
+  fieldsFunBy : Nat -> List (Prod Name Term) -> Bool
+    | _, [] => false
+    | 0, _ => false
+    | Nat.succ n, (_, body) :: rest =>
+        isFunByBodyN n body || fieldsFunBy n rest
+
+/-- Fuel wrapper. HostTerm still has no fun / by constructors. -/
+def isFunByBody (t : Term) : Bool := isFunByBodyN termFuel t
+
+/-- True when a term is a match of nullary ctor patterns.
+    Dotted GradeCase.* lastSeg is Pat.ctor0. Kernel hatch: well-formedness
+    plus okStep, not a recursive typer. Fuel like isFunByBodyN.
+    Cite /home/hunter/Projects/surmount/specs/0002_Systems_Lean.md
+    Clause 3.2 and Clause 6.3. -/
+def isCtor0MatchN : Nat -> Term -> Bool
+  | 0, _ => false
+  | Nat.succ n, Term.match_ _ arms => ctor0Arms n arms
+  | Nat.succ _, _ => false
+where
+  ctor0Arms : Nat -> List (Prod Pat Term) -> Bool
+    | _, [] => false
+    | 0, _ => false
+    | Nat.succ n, (p, _) :: rest =>
+        match p with
+        | Pat.ctor0 x => nameOk x && ctor0ArmsRest n rest
+        | _ => false
+  ctor0ArmsRest : Nat -> List (Prod Pat Term) -> Bool
+    | _, [] => true
+    | 0, _ => false
+    | Nat.succ n, (p, _) :: rest =>
+        match p with
+        | Pat.ctor0 x => nameOk x && ctor0ArmsRest n rest
+        | _ => false
+
+/-- Fuel wrapper. Nullary ctor match, not a fun / by constructor. -/
+def isCtor0Match (t : Term) : Bool := isCtor0MatchN termFuel t
 
 /-! ### Commands and modules -/
 
@@ -234,7 +307,13 @@ def namedBinderListOk (bs : List (Prod Name HostType)) : Bool :=
   !bs.isEmpty && bs.all namedBinderOk
 
 /-- Closed command IR for Mult-first modules plus Types structure / defBind.
-    Greppable: Cmd. importModule is dialect import (graph resolve in HostGraph). -/
+    Greppable: Cmd. importModule is dialect import (graph resolve in HostGraph).
+    instance_ / syntax_ / macro_rules_ / class_ / abbrev_ are real records
+    (name and type or fields present). Not dummy structure_.
+    axiom_ / example_ / mutual_ / universe_ are real records (name and type,
+    type and body, inner cmds, or universe names). Not skip-fold.
+    Cite /home/hunter/Projects/surmount/specs/0002_Systems_Lean.md Clause 3.2
+    and Clause 6.3. -/
 inductive Cmd where
   | importModule (name : Name)
   | namespace (name : Name)
@@ -246,6 +325,15 @@ inductive Cmd where
   | structure_ (name : Name) (fields : List FieldDecl) (derivingClasses : List Name)
   | defBind (name : Name) (binders : List (Prod Name HostType)) (ret : HostType)
       (body : Term)
+  | instance_ (name : Name) (ty : HostType) (body : Option Term)
+  | syntax_ (name : Name) (ty : HostType)
+  | macro_rules_ (name : Name) (ty : HostType)
+  | class_ (name : Name) (fields : List FieldDecl) (derivingClasses : List Name)
+  | abbrev_ (name : Name) (ty : HostType)
+  | axiom_ (name : Name) (ty : HostType)
+  | example_ (ty : HostType) (body : Term)
+  | mutual_ (cmds : List Cmd)
+  | universe_ (names : List Name)
   deriving Repr
 
 /-- Option HostType well-formed. -/
@@ -263,6 +351,16 @@ def ctorListOk : List CtorDecl -> Bool
   | [] => false
   | xs => xs.all ctorOk
 
+/-- Optional term well-formed. -/
+def optTermOk : Option Term -> Bool
+  | none => true
+  | some t => termOk t
+
+/-- Class fields: empty is allowed (name-only class). Non-empty must each be ok. -/
+def classFieldListOk : List FieldDecl -> Bool
+  | [] => true
+  | xs => xs.all fieldOk
+
 /-- Command well-formed. -/
 def cmdOk : Cmd -> Bool
   | Cmd.importModule x => nameOk x
@@ -277,6 +375,16 @@ def cmdOk : Cmd -> Bool
       nameOk x && fieldListOk fields && der.all nameOk
   | Cmd.defBind x bs ret body =>
       nameOk x && namedBinderListOk bs && hostTypeOk ret && termOk body
+  | Cmd.instance_ x ty body => nameOk x && hostTypeOk ty && optTermOk body
+  | Cmd.syntax_ x ty => nameOk x && hostTypeOk ty
+  | Cmd.macro_rules_ x ty => nameOk x && hostTypeOk ty
+  | Cmd.class_ x fields der =>
+      nameOk x && classFieldListOk fields && der.all nameOk
+  | Cmd.abbrev_ x ty => nameOk x && hostTypeOk ty
+  | Cmd.axiom_ x ty => nameOk x && hostTypeOk ty
+  | Cmd.example_ ty body => hostTypeOk ty && termOk body
+  | Cmd.mutual_ cmds => !cmds.isEmpty && cmds.all cmdOk
+  | Cmd.universe_ xs => nameListOk xs
 
 /-- Ordered Mult-first module (commands under a module name).
     Greppable: Module. -/

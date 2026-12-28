@@ -10,6 +10,9 @@
   Isomorphism. Not a numbered SafeC specification. Number 0015
   stays unassigned. slakeOwnsPackageTypecheck stays false.
   Occupancy stays 49. FullHost stays false. ASCII only.
+  Dest C residualFreeClaimed returning 1 is not SafeMem.
+  Dest C productSelfHostCompleteClaimed returning 1 is not ready.
+  Dest C bump allocate and bump-null free are not UniqueBlock.
   SKELETON honesty marker (unit walk; host elaborator package).
 -/
 
@@ -219,5 +222,111 @@ theorem mash_facebook_safe_c_is_0002_is_false :
     mashFacebookSafeCIs0002IsFalse := by
   intro h
   exact Bool.noConfusion h
+
+/-- dest C slake_from_lean_residualFreeClaimed returning 1 is not SafeMem. -/
+def destCResidualFreeClaimedIsSafeMem : Bool := false
+
+def mashDestCResidualFreeClaimedIsSafeMem : Prop :=
+  destCResidualFreeClaimedIsSafeMem = true
+
+def mashDestCResidualFreeClaimedIsSafeMemIsFalse : Prop :=
+  mashDestCResidualFreeClaimedIsSafeMem -> False
+
+theorem mash_dest_c_residual_free_claimed_is_safe_mem_is_false :
+    mashDestCResidualFreeClaimedIsSafeMemIsFalse := by
+  intro h
+  exact Bool.noConfusion h
+
+/-- dest C slake_from_lean_productSelfHostCompleteClaimed is not ready. -/
+def destCProductSelfHostCompleteClaimedIsReady : Bool := false
+
+def mashDestCProductSelfHostCompleteClaimedIsReady : Prop :=
+  destCProductSelfHostCompleteClaimedIsReady = true
+
+def mashDestCProductSelfHostCompleteClaimedIsReadyIsFalse : Prop :=
+  mashDestCProductSelfHostCompleteClaimedIsReady -> False
+
+theorem mash_dest_c_product_self_host_claimed_is_ready_is_false :
+    mashDestCProductSelfHostCompleteClaimedIsReadyIsFalse := by
+  intro h
+  exact Bool.noConfusion h
+
+theorem dest_c_residual_free_claimed_is_not_safe_mem :
+    destCResidualFreeClaimedIsSafeMem = false := rfl
+
+theorem dest_c_product_self_host_claimed_is_not_ready :
+    destCProductSelfHostCompleteClaimedIsReady = false := rfl
+
+/-- dest C residualFreeClaimed returning 1 is not UniqueBlock. Clause 3.26. -/
+def destCResidualFreeClaimedIsUniqueBlock : Bool := false
+
+def mashDestCResidualFreeClaimedIsUniqueBlock : Prop :=
+  destCResidualFreeClaimedIsUniqueBlock = true
+
+def mashDestCResidualFreeClaimedIsUniqueBlockIsFalse : Prop :=
+  mashDestCResidualFreeClaimedIsUniqueBlock -> False
+
+theorem mash_dest_c_residual_free_claimed_is_unique_block_is_false :
+    mashDestCResidualFreeClaimedIsUniqueBlockIsFalse := by
+  intro h
+  exact Bool.noConfusion h
+
+theorem dest_c_residual_free_claimed_is_not_unique_block :
+    destCResidualFreeClaimedIsUniqueBlock = false := rfl
+
+/-- Residual-free claimed vs UniqueBlock. Dest C sticker is not UniqueBlock.holds. -/
+def destCResidualFreeClaimedVsUniqueBlock : Bool :=
+  destCResidualFreeClaimedIsUniqueBlock == false
+    && destCResidualFreeClaimedIsSafeMem == false
+
+theorem dest_c_residual_free_claimed_vs_unique_block :
+    destCResidualFreeClaimedVsUniqueBlock = true := rfl
+
+theorem dest_c_residual_free_claimed_vs_unique_block_and :
+    And (destCResidualFreeClaimedIsUniqueBlock = false)
+        (destCResidualFreeClaimedIsSafeMem = false) :=
+  And.intro rfl rfl
+
+#guard destCResidualFreeClaimedIsSafeMem == false
+#guard destCProductSelfHostCompleteClaimedIsReady == false
+#guard destCResidualFreeClaimedIsUniqueBlock == false
+#guard destCResidualFreeClaimedVsUniqueBlock == true
+
+/-- dest C bump-null free is not UniqueBlock.holds. Clause 3.26. -/
+def destCBumpFreeIsUniqueBlock : Bool := false
+
+/-- dest C bump allocate is not UniqueBlock.holds. Clause 3.26. -/
+def destCBumpAllocIsUniqueBlock : Bool := false
+
+def mashDestCBumpFreeIsUniqueBlock : Prop :=
+  destCBumpFreeIsUniqueBlock = true
+
+def mashDestCBumpFreeIsUniqueBlockIsFalse : Prop :=
+  mashDestCBumpFreeIsUniqueBlock -> False
+
+theorem mash_dest_c_bump_free_is_unique_block_is_false :
+    mashDestCBumpFreeIsUniqueBlockIsFalse := by
+  intro h
+  exact Bool.noConfusion h
+
+def mashDestCBumpAllocIsUniqueBlock : Prop :=
+  destCBumpAllocIsUniqueBlock = true
+
+def mashDestCBumpAllocIsUniqueBlockIsFalse : Prop :=
+  mashDestCBumpAllocIsUniqueBlock -> False
+
+theorem mash_dest_c_bump_alloc_is_unique_block_is_false :
+    mashDestCBumpAllocIsUniqueBlockIsFalse := by
+  intro h
+  exact Bool.noConfusion h
+
+theorem dest_c_bump_free_is_not_unique_block :
+    destCBumpFreeIsUniqueBlock = false := rfl
+
+theorem dest_c_bump_alloc_is_not_unique_block :
+    destCBumpAllocIsUniqueBlock = false := rfl
+
+#guard destCBumpFreeIsUniqueBlock == false
+#guard destCBumpAllocIsUniqueBlock == false
 
 end SystemsLean.SafeCJudgment

@@ -19,6 +19,11 @@
   garbage collector.
   slakeOwnsPackageTypecheck stays false. Occupancy stays 49.
   FullHost stays false. ASCII only.
+  Dest C analysis and verification live here so LLVM and Phase0
+  can import this module. This module does not import Cons or
+  UbClass. Dest C stays read-only. Dest C bump names are not
+  UniqueBlock overlap names. residualFreeClaimed is not SafeMem
+  and is not UniqueBlock. sleanify shipped and works stay false.
   SKELETON honesty marker (unit walk; host elaborator package).
 -/
 
@@ -350,5 +355,298 @@ theorem mash_lock_free_is_absence_of_mutex_is_false :
     mashLockFreeIsAbsenceOfMutexIsFalse := by
   intro h
   exact Bool.noConfusion h
+
+/-- Dest C bump arena size sampled from slake_freestanding.c. Not a layout proof. -/
+def destCArenaBytes : Nat := 4096
+
+/-- Dest C bump allocate. Sampled dest C. Not UniqueBlock overlap. -/
+def destCBumpAllocName : String := "slake_from_lean_alloc"
+
+/-- Dest C bump free. Nulls the handle. Not UniqueBlock free. -/
+def destCBumpFreeName : String := "slake_from_lean_free"
+
+def destCBumpPairAllocName : String := "slake_from_lean_pair_alloc"
+
+def destCBumpPairFreeLeftName : String := "slake_from_lean_pair_free_left"
+
+def destCBumpPairFreeRightName : String := "slake_from_lean_pair_free_right"
+
+/-- Sampled dest C sticker. Returning 1 is not a residual-free proof. -/
+def destCResidualFreeClaimedReturnsOne : Bool := true
+
+/-- Sampled dest C sticker name. Returning 1 is not a residual-free proof. -/
+def destCResidualFreeClaimedName : String :=
+  "slake_from_lean_residualFreeClaimed"
+
+/-- Sampled dest C sticker. Returning 1 is not self-host. -/
+def destCProductSelfHostCompleteClaimedReturnsOne : Bool := true
+
+/-- Sampled dest C sticker name. Returning 1 is not self-host. -/
+def destCProductSelfHostCompleteClaimedName : String :=
+  "slake_from_lean_productSelfHostCompleteClaimed"
+
+/-- Dest C file read found no lean_inc. Host C with lean_inc is not this emit. -/
+def destCContainsLeanInc : Bool := false
+
+/-- Dest C grep UniqueBlock had no hits. Not UniqueBlock free. -/
+def destCContainsUniqueBlockToken : Bool := false
+
+/-- Dest C bump allocate is not UniqueBlock. Re-export for LLVM and Phase0. -/
+def destCBumpAllocIsUniqueBlockAlloc : Bool :=
+  SafeCJudgment.destCBumpAllocIsUniqueBlock
+
+/-- Dest C bump-null free is not UniqueBlock free. Re-export for LLVM and Phase0. -/
+def destCBumpFreeIsUniqueBlockFree : Bool :=
+  SafeCJudgment.destCBumpFreeIsUniqueBlock
+
+/-- dest C residualFreeClaimed returning 1 is not SafeMem. -/
+def destCResidualFreeClaimedIsSafeMem : Bool :=
+  SafeCJudgment.destCResidualFreeClaimedIsSafeMem
+
+/-- dest C residualFreeClaimed returning 1 is not UniqueBlock. -/
+def destCResidualFreeClaimedIsUniqueBlock : Bool :=
+  SafeCJudgment.destCResidualFreeClaimedIsUniqueBlock
+
+/-- dest C productSelfHostCompleteClaimed returning 1 is not ready. -/
+def destCProductSelfHostCompleteClaimedIsReady : Bool :=
+  SafeCJudgment.destCProductSelfHostCompleteClaimedIsReady
+
+/-- Dest C analysis does not rewrite dest C. Dest C stays read-only. -/
+def destCAnalysisRewritesDestC : Bool := false
+
+/-- This module does not import Cons. LLVM and Phase0 may import SafeC. -/
+def safeCImportsCons : Bool := false
+
+/-- This module does not import UbClass. Reverse import would mash. -/
+def safeCImportsUbClass : Bool := false
+
+/-- LLVM and Phase0 may import this module. They are not required to. -/
+def llvmAndPhase0MayImportSafeC : Bool :=
+  safeCImportsCons == false && safeCImportsUbClass == false
+
+/-- sleanify is not shipped. Dest C analysis is not that skill pack. -/
+def sleanifyShipped : Bool := false
+
+/-- sleanify does not work. Dest C analysis is not the operator rewrite. -/
+def sleanifyWorks : Bool := false
+
+/-- Dest C bump allocate name is not the UniqueBlock overlap allocate name. -/
+def destCBumpAllocNameEqOverlap : Bool :=
+  destCBumpAllocName == freestandingAllocName
+
+/-- Dest C bump free name is not the UniqueBlock overlap free name. -/
+def destCBumpFreeNameEqOverlap : Bool :=
+  destCBumpFreeName == freestandingFreeName
+
+def destCBumpPairAllocNameEqOverlap : Bool :=
+  destCBumpPairAllocName == freestandingPairAllocName
+
+def destCBumpPairFreeLeftNameEqOverlap : Bool :=
+  destCBumpPairFreeLeftName == freestandingPairFreeLeftName
+
+def destCBumpPairFreeRightNameEqOverlap : Bool :=
+  destCBumpPairFreeRightName == freestandingPairFreeRightName
+
+/-- Overlap names matching dest C bump symbols is refused. Item 84 delta. -/
+def destCBumpNamesMatchOverlapAccepted : Bool :=
+  destCBumpAllocNameEqOverlap
+    || destCBumpFreeNameEqOverlap
+    || destCBumpPairAllocNameEqOverlap
+    || destCBumpPairFreeLeftNameEqOverlap
+    || destCBumpPairFreeRightNameEqOverlap
+
+/-- Dest C analysis and verification recorded here. Not a dest C rewrite.
+    Not a SafeC proof of dest C. Not sleanify shipped. Not sleanify works.
+    LLVM and Phase0 may import this record. -/
+def destCVerificationHolds : Bool :=
+  (destCBumpAllocName == "slake_from_lean_alloc")
+    && (destCBumpFreeName == "slake_from_lean_free")
+    && (destCBumpPairAllocName == "slake_from_lean_pair_alloc")
+    && (destCBumpPairFreeLeftName == "slake_from_lean_pair_free_left")
+    && (destCBumpPairFreeRightName == "slake_from_lean_pair_free_right")
+    && (destCArenaBytes == 4096)
+    && destCBumpAllocNameEqOverlap == false
+    && destCBumpFreeNameEqOverlap == false
+    && destCBumpPairAllocNameEqOverlap == false
+    && destCBumpPairFreeLeftNameEqOverlap == false
+    && destCBumpPairFreeRightNameEqOverlap == false
+    && destCBumpNamesMatchOverlapAccepted == false
+    && destCBumpAllocIsUniqueBlockAlloc == false
+    && destCBumpFreeIsUniqueBlockFree == false
+    && destCResidualFreeClaimedIsSafeMem == false
+    && destCResidualFreeClaimedIsUniqueBlock == false
+    && destCProductSelfHostCompleteClaimedIsReady == false
+    && destCResidualFreeClaimedReturnsOne == true
+    && destCProductSelfHostCompleteClaimedReturnsOne == true
+    && (destCResidualFreeClaimedName == "slake_from_lean_residualFreeClaimed")
+    && (destCProductSelfHostCompleteClaimedName
+      == "slake_from_lean_productSelfHostCompleteClaimed")
+    && destCContainsLeanInc == false
+    && destCContainsUniqueBlockToken == false
+    && destCAnalysisRewritesDestC == false
+    && safeCImportsCons == false
+    && safeCImportsUbClass == false
+    && llvmAndPhase0MayImportSafeC == true
+    && overlapNamesExplicitAllocAndFree == true
+    && sleanifyShipped == false
+    && sleanifyWorks == false
+
+theorem dest_c_bump_alloc_ne_overlap :
+    destCBumpAllocNameEqOverlap = false := rfl
+
+theorem dest_c_bump_free_ne_overlap :
+    destCBumpFreeNameEqOverlap = false := rfl
+
+theorem dest_c_bump_pair_alloc_ne_overlap :
+    destCBumpPairAllocNameEqOverlap = false := rfl
+
+theorem dest_c_bump_pair_free_left_ne_overlap :
+    destCBumpPairFreeLeftNameEqOverlap = false := rfl
+
+theorem dest_c_bump_pair_free_right_ne_overlap :
+    destCBumpPairFreeRightNameEqOverlap = false := rfl
+
+theorem dest_c_bump_names_match_overlap_refused :
+    destCBumpNamesMatchOverlapAccepted = false := rfl
+
+theorem dest_c_bump_alloc_is_not_unique_block_alloc :
+    destCBumpAllocIsUniqueBlockAlloc = false := rfl
+
+theorem dest_c_bump_free_is_not_unique_block_free :
+    destCBumpFreeIsUniqueBlockFree = false := rfl
+
+theorem dest_c_residual_free_claimed_is_not_safe_mem :
+    destCResidualFreeClaimedIsSafeMem = false := rfl
+
+theorem dest_c_residual_free_claimed_is_not_unique_block :
+    destCResidualFreeClaimedIsUniqueBlock = false := rfl
+
+theorem dest_c_product_self_host_claimed_is_not_ready :
+    destCProductSelfHostCompleteClaimedIsReady = false := rfl
+
+theorem dest_c_analysis_does_not_rewrite_dest_c :
+    destCAnalysisRewritesDestC = false := rfl
+
+theorem safe_c_does_not_import_cons :
+    safeCImportsCons = false := rfl
+
+theorem safe_c_does_not_import_ub_class :
+    safeCImportsUbClass = false := rfl
+
+theorem llvm_and_phase0_may_import_safe_c :
+    llvmAndPhase0MayImportSafeC = true := rfl
+
+theorem dest_c_verification_holds :
+    destCVerificationHolds = true := rfl
+
+theorem dest_c_verification_is_not_sleanify_works :
+    And (destCVerificationHolds = true) (sleanifyWorks = false) :=
+  And.intro rfl rfl
+
+theorem dest_c_verification_is_not_sleanify_shipped :
+    And (destCVerificationHolds = true) (sleanifyShipped = false) :=
+  And.intro rfl rfl
+
+theorem dest_c_arena_bytes :
+    destCArenaBytes = 4096 := rfl
+
+theorem dest_c_contains_no_lean_inc :
+    destCContainsLeanInc = false := rfl
+
+theorem dest_c_contains_no_unique_block_token :
+    destCContainsUniqueBlockToken = false := rfl
+
+theorem dest_c_residual_free_claimed_name :
+    destCResidualFreeClaimedName
+      = "slake_from_lean_residualFreeClaimed" := rfl
+
+theorem dest_c_product_self_host_claimed_name :
+    destCProductSelfHostCompleteClaimedName
+      = "slake_from_lean_productSelfHostCompleteClaimed" := rfl
+
+theorem sleanify_not_shipped :
+    sleanifyShipped = false := rfl
+
+theorem sleanify_does_not_work :
+    sleanifyWorks = false := rfl
+
+def mashDestCAnalysisRewritesDestC : Prop :=
+  destCAnalysisRewritesDestC = true
+
+def mashDestCAnalysisRewritesDestCIsFalse : Prop :=
+  mashDestCAnalysisRewritesDestC -> False
+
+theorem mash_dest_c_analysis_rewrites_dest_c_is_false :
+    mashDestCAnalysisRewritesDestCIsFalse := by
+  intro h
+  exact Bool.noConfusion h
+
+def mashDestCBumpNamesMatchOverlap : Prop :=
+  destCBumpNamesMatchOverlapAccepted = true
+
+def mashDestCBumpNamesMatchOverlapIsFalse : Prop :=
+  mashDestCBumpNamesMatchOverlap -> False
+
+theorem mash_dest_c_bump_names_match_overlap_is_false :
+    mashDestCBumpNamesMatchOverlapIsFalse := by
+  intro h
+  exact Bool.noConfusion h
+
+def mashSleanifyShipped : Prop :=
+  sleanifyShipped = true
+
+def mashSleanifyShippedIsFalse : Prop :=
+  mashSleanifyShipped -> False
+
+theorem mash_sleanify_shipped_is_false :
+    mashSleanifyShippedIsFalse := by
+  intro h
+  exact Bool.noConfusion h
+
+def mashSleanifyWorks : Prop :=
+  sleanifyWorks = true
+
+def mashSleanifyWorksIsFalse : Prop :=
+  mashSleanifyWorks -> False
+
+theorem mash_sleanify_works_is_false :
+    mashSleanifyWorksIsFalse := by
+  intro h
+  exact Bool.noConfusion h
+
+def mashHolyLeanSafeCLeanMachineOneModule : Prop :=
+  holyLeanSafeCLeanMachineOneModule = true
+
+def mashHolyLeanSafeCLeanMachineOneModuleIsFalse : Prop :=
+  mashHolyLeanSafeCLeanMachineOneModule -> False
+
+theorem mash_holy_lean_safe_c_lean_machine_one_module_is_false :
+    mashHolyLeanSafeCLeanMachineOneModuleIsFalse := by
+  intro h
+  exact Bool.noConfusion h
+
+#guard destCVerificationHolds == true
+#guard destCAnalysisRewritesDestC == false
+#guard destCBumpNamesMatchOverlapAccepted == false
+#guard destCBumpAllocIsUniqueBlockAlloc == false
+#guard destCBumpFreeIsUniqueBlockFree == false
+#guard destCResidualFreeClaimedIsSafeMem == false
+#guard destCResidualFreeClaimedIsUniqueBlock == false
+#guard destCProductSelfHostCompleteClaimedIsReady == false
+#guard safeCImportsCons == false
+#guard safeCImportsUbClass == false
+#guard llvmAndPhase0MayImportSafeC == true
+#guard sleanifyShipped == false
+#guard sleanifyWorks == false
+#guard destCArenaBytes == 4096
+#guard destCContainsLeanInc == false
+#guard destCContainsUniqueBlockToken == false
+#guard destCResidualFreeClaimedName == "slake_from_lean_residualFreeClaimed"
+#guard destCProductSelfHostCompleteClaimedName
+    == "slake_from_lean_productSelfHostCompleteClaimed"
+#guard holyLeanSafeCLeanMachineOneModule == false
+#guard occupancy == 49
+#guard slakeOwnsPackageTypecheck == false
+#guard fullHost == false
 
 end SystemsLean.SafeC

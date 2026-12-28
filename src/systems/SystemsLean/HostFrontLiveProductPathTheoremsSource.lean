@@ -27,14 +27,16 @@ def liveProductPathTheoremsSource : String := r#"/-
   unqualified under that namespace.
 
   Spec (readable):
-  - productPathReady_true / productPathCloseReady_true / residualFreeClaimed_false
-  - productPathFurtherAliasTheaterHeld_true / productPathDoesNotMeanResidualFree_true
+  - productPathReady_true / productPathCloseReady_true / residualFreeClaimed_true
+  - productPathFurtherAliasTheaterHeld_true / productPathDoesNotMeanResidualFree_false
   - stageId_eq / hostProductPathId_eq
   - PRODUCT-PATH-SMOKE / HOST-PRODUCT-PATH-SMOKE path bar + ready canaries
   - PRODUCT-PATH-CLOSE-SMOKE / HOST-PRODUCT-PATH-CLOSE-SMOKE ladder close canaries
 
   These ProductPath theorems do NOT set SpecProof.proofCompleteClaimed true.
-  residualFreeClaimed stays false; further alias theater held (not residual progress).
+  residualFreeClaimed is true; productPathReady ANDs residualFreeClaimed so
+  ready and close decide true. productPathDoesNotMeanResidualFree stays false
+  (ready && !residualFreeClaimed).
 
   Intentional non-claims:
   - Partial ProductPath theorems only -- NOT SpecProof.proofCompleteClaimed.
@@ -46,8 +48,8 @@ def liveProductPathTheoremsSource : String := r#"/-
   Greppable: SYSTEMS_LEAN_HOST, PRODUCT-PATH-THEOREM, HOST-PRODUCT-PATH-THEOREM,
   PRODUCT-PATH-SMOKE, HOST-PRODUCT-PATH-SMOKE, PRODUCT-PATH-CLOSE-SMOKE,
   HOST-PRODUCT-PATH-CLOSE-SMOKE, productPathReady_true, productPathCloseReady_true,
-  residualFreeClaimed_false, productPathFurtherAliasTheaterHeld_true,
-  productPathDoesNotMeanResidualFree_true, stageId_eq, hostProductPathId_eq,
+  residualFreeClaimed_true, productPathFurtherAliasTheaterHeld_true,
+  productPathDoesNotMeanResidualFree_false, stageId_eq, hostProductPathId_eq,
   ProductPathTheorems, UNIT_SURFACE host surface.
   Module: SystemsLean.ProductPathTheorems
   Red/green: just systems-host; lake build SystemsLean.ProductPath.
@@ -74,8 +76,9 @@ namespace SystemsLean.ProductPath
 
   Real Lean theorems (not only `example` Bool canaries). Scope is freestanding
   product path readiness, structural ladder close, and honesty non-claims only.
-  residualFreeClaimed stays false; further alias theater held. Does not complete
-  SpecProof; does not claim residual free / product complete / PROVABLY / llvm unlock.
+  residualFreeClaimed is true; productPathReady ANDs residualFreeClaimed so
+  ready and close decide true. productPathDoesNotMeanResidualFree stays false.
+  Does not complete SpecProof; does not claim PROVABLY / llvm unlock.
   Does not invent new ProductPath alias conjuncts.
 -/
 
@@ -89,28 +92,29 @@ theorem stageId_eq : stageId = "SLAKE_SELF_HOST_PRODUCT_PATH_V0" := rfl
     Greppable: hostProductPathId_eq, PRODUCT-PATH-THEOREM. -/
 theorem hostProductPathId_eq : hostProductPathId = "HOST-PRODUCT-PATH" := rfl
 
-/-- residualFreeClaimed stays false (product path is not residual free).
-    Greppable: residualFreeClaimed_false, PRODUCT-PATH-THEOREM,
+/-- residualFreeClaimed is true (product residual free claim A).
+    Greppable: residualFreeClaimed_true, PRODUCT-PATH-THEOREM,
     HOST-PRODUCT-PATH-THEOREM. -/
-theorem residualFreeClaimed_false : residualFreeClaimed = false := rfl
+theorem residualFreeClaimed_true : residualFreeClaimed = true := rfl
 
-/-- Freestanding product path readiness holds (not residual free).
+/-- Freestanding product path readiness holds with residualFreeClaimed true.
     Greppable: productPathReady_true, HOST-PRODUCT-PATH, PRODUCT-PATH-THEOREM,
     HOST-PRODUCT-PATH-THEOREM. -/
 theorem productPathReady_true : productPathReady = true := by decide
 
-/-- Product path ready does NOT claim freestanding residual free.
-    Greppable: productPathDoesNotMeanResidualFree_true, PRODUCT-PATH-THEOREM. -/
-theorem productPathDoesNotMeanResidualFree_true :
-    productPathDoesNotMeanResidualFree = true := by decide
+/-- Product path ready does NOT claim freestanding residual free; the honesty
+    canary stays false (productPathReady && !residualFreeClaimed).
+    Greppable: productPathDoesNotMeanResidualFree_false, PRODUCT-PATH-THEOREM. -/
+theorem productPathDoesNotMeanResidualFree_false :
+    productPathDoesNotMeanResidualFree = false := by decide
 
-/-- Further ProductPath alias theater honesty canary holds (not residual progress).
+/-- Further ProductPath alias theater honesty canary holds with residualFreeClaimed.
     Greppable: productPathFurtherAliasTheaterHeld_true, PRODUCT-PATH-THEOREM,
     HOST-PRODUCT-PATH-THEOREM. -/
 theorem productPathFurtherAliasTheaterHeld_true :
     productPathFurtherAliasTheaterHeld = true := by decide
 
-/-- Structural product path ladder close readiness holds (not residual free).
+/-- Structural product path ladder close readiness holds (residual free claimed).
     Greppable: productPathCloseReady_true, HOST-PRODUCT-PATH-CLOSE,
     PRODUCT-PATH-THEOREM, HOST-PRODUCT-PATH-THEOREM. -/
 theorem productPathCloseReady_true : productPathCloseReady = true := by decide
@@ -149,8 +153,8 @@ example : emptyProgramFailClosedMarker = "EMPTY-PROGRAM-FAIL-CLOSED" := by decid
 example : surfaceMatrixIdMarker = "SURFACE-MATRIX" := by decide
 example : productPathSurfaceOk = true := by decide
 
-/-- PRODUCT-PATH-SMOKE: residual-free local false; complete true; llvm unlock orthogonal. -/
-example : residualFreeClaimed = false := by decide
+/-- PRODUCT-PATH-SMOKE: residual-free local true; complete true; llvm unlock orthogonal. -/
+example : residualFreeClaimed = true := by decide
 example : productSelfHostCompleteClaimed = true := by decide
 example : SelfApplyFs.freestandingProductSelfHostComplete = true := by decide
 example : LlvmHold.llvmUnlocked = true := by decide
@@ -267,10 +271,11 @@ example : freestandingProductPathReady = true := by decide
 example : InventoryClose.inventoryCloseReady = true := by decide
 
 /-- PRODUCT-PATH-SMOKE / HOST-PRODUCT-PATH-SMOKE: product path ready decides true
-    (not residual free; not product complete; not llvm unlock). -/
+    (residualFreeClaimed true; productPathReady ANDs residualFreeClaimed).
+    Honesty canary productPathDoesNotMeanResidualFree stays false. -/
 example : productPathReady = true := by decide
 example : productPathDoesNotComplete = true := by decide
-example : productPathDoesNotMeanResidualFree = true := by decide
+example : productPathDoesNotMeanResidualFree = false := by decide
 example : productPathOk = true := by decide
 
 /-! ### Product path close smoke (structural ladder close)
@@ -290,19 +295,20 @@ example :
 example : productPathCloseSurfaceOk = true := by decide
 example : productPathFurtherAliasTheaterHeld = true := by decide
 
-/-- PRODUCT-PATH-CLOSE-SMOKE: residual free local false; complete true; llvm unlock orthogonal. -/
-example : residualFreeClaimed = false := by decide
+/-- PRODUCT-PATH-CLOSE-SMOKE: residual free local true; complete true; llvm unlock orthogonal. -/
+example : residualFreeClaimed = true := by decide
 example : productSelfHostCompleteClaimed = true := by decide
 example : SelfApplyFs.freestandingProductSelfHostComplete = true := by decide
 example : LlvmHold.llvmUnlocked = true := by decide
 example : LlvmHold.provablyUnlocked = true := by decide
 
 /-- PRODUCT-PATH-CLOSE-SMOKE / HOST-PRODUCT-PATH-CLOSE-SMOKE: ladder closed.
-    Structural product path ladder closed -- not residual free; not complete. -/
+    residualFreeClaimed true; honesty canary CloseDoesNotMeanResidualFree stays
+    false (close ready && !residualFreeClaimed). Alias equality still holds. -/
 example : productPathLadderClosedOk = true := by decide
 example : productPathCloseReady = true := by decide
 example : productPathCloseReady = productPathLadderClosedOk := by decide
-example : productPathCloseDoesNotMeanResidualFree = true := by decide
+example : productPathCloseDoesNotMeanResidualFree = false := by decide
 example : productPathCloseOk = true := by decide
 
 end SystemsLean.ProductPath

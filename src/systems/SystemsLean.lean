@@ -19,7 +19,7 @@
 
   InventoryClose + InventoryCloseTheorems + ProductPath + ProductPathTheorems + DualResidual +
   DualResidualTheorems + ProbeWire + ProbeWireTheorems +
-  SpecProof + SpecProofTheorems + SelfHostBody + SelfHostBodyTheorems + ElabMeet + ElabMeetTheorems + ElabMeetEarly + ElabMeetCompile + ElabMeetProbe + ElabMeetOlean + ElabMeetDesc + ElabMeetExe + ElabMeetImpSrc + ElabMeetImpSrcTwo + ElabMeetExeSrcTwo + ElabMeetDefSrc + ElabMeetExeProbe + ElabMeetLive + ElabMeetNamedWalk + ElabMeetNamedWalkLater + ElabMeetNamedWalkTail + ElabMeetNamedWalkHostTerm + ElabMeetNamedWalkHostGraphTheorems + ElabMeetNamedWalkHostPackageWrite + ElabMeetNamedHostFrontTheoremsProbe + ElabMeetNamedHostCheckProbe + ElabMeetNamedHostGraphProbe + ElabMeetNamedHostGraphTheoremsProbe + ElabMeetNamedHostPackageWriteProbe + ElabMeetSubset host modules
+  SpecProof + SpecProofTheorems + SelfHostBody + SelfHostBodyTheorems + QuantElab + DeltaReconciliation + SymbolicEmitDecompile + Phase0.Core + SimdTargetFeaturesTheorems + TyperSoundStep + TyperSoundStepFuel + TyperSoundStepFuelLater + TyperSoundStepFuelNest + TyperSoundStepFuelKernel + TyperSoundStepFuelKernelLit + TyperSoundStepFuelKernelWrap + PanicFreeAotStep + PanicFreeAotStepKinds + PanicFreeAotStepKindNest + PanicFreeAotStepKindMatch + PanicFreeAotStepKindLit + PanicFreeAotStepKindMatchFuel + DestRemainingFuel + TyperFragment + Cons + UbClass + ElabMeet + ElabMeetTheorems + ElabMeetEarly + ElabMeetCompile + ElabMeetProbe + ElabMeetOlean + ElabMeetDesc + ElabMeetExe + ElabMeetImpSrc + ElabMeetImpSrcTwo + ElabMeetExeSrcTwo + ElabMeetDefSrc + ElabMeetExeProbe + ElabMeetLive + ElabMeetNamedWalk + ElabMeetNamedWalkLater + ElabMeetNamedWalkTail + ElabMeetNamedWalkHostTerm + ElabMeetNamedWalkHostGraphTheorems + ElabMeetNamedWalkHostPackageWrite + ElabMeetNamedHostFrontTheoremsProbe + ElabMeetNamedHostCheckProbe + ElabMeetNamedHostGraphProbe + ElabMeetNamedHostGraphTheoremsProbe + ElabMeetNamedHostPackageWriteProbe + ElabMeetSubset host modules
   (unit-surface markers live on those files).
   SKELETON package root only (import shell; not freestanding residual free).
   Not freestanding residual free. Not product C. Not PROVABLY.
@@ -433,6 +433,10 @@ import SystemsLean.LlvmCfgMultDf
 import SystemsLean.LlvmCfgUnitProduction
 import SystemsLean.LlvmCfgGeneral
 import SystemsLean.LlvmCfgFixture
+import SystemsLean.LlvmInstr
+import SystemsLean.LlvmMem
+import SystemsLean.FastSafeCMetric
+import SystemsLean.FastSafeC
 import SystemsLean.MultForeignLink
 import SystemsLean.LinearForeignLink
 import SystemsLean.TypesForeignLink
@@ -537,4 +541,31 @@ import SystemsLean.ElabMeetTheoremsNamedHostModuleCheckKernelEmitTerm
 import SystemsLean.ElabMeetTheoremsNamedHostModuleCheckParityMultTerm
 import SystemsLean.ElabMeetTheoremsNamedHostModuleCheckParityLinearTerm
 import SystemsLean.ElabMeetTheorems
+import SystemsLean.QuantElab
+import SystemsLean.DeltaReconciliation
+import SystemsLean.SymbolicEmitDecompile
+import SystemsLean.Phase0.Core
+import SystemsLean.SimdTargetFeaturesTheorems
+import SystemsLean.TyperSoundStep
+import SystemsLean.TyperSoundStepFuel
+import SystemsLean.TyperSoundStepFuelLater
+import SystemsLean.TyperSoundStepFuelNest
+import SystemsLean.TyperSoundStepFuelKernel
+import SystemsLean.TyperSoundStepFuelKernelMatch
+import SystemsLean.TyperSoundStepFuelKernelApp
+import SystemsLean.TyperSoundStepFuelKernelLit
+import SystemsLean.TyperSoundStepFuelKernelWrap
+import SystemsLean.PanicFreeAotStep
+import SystemsLean.PanicFreeAotStepKinds
+import SystemsLean.PanicFreeAotStepKindNest
+import SystemsLean.PanicFreeAotStepKindMatch
+import SystemsLean.PanicFreeAotStepKindApp
+import SystemsLean.PanicFreeAotStepKindLit
+import SystemsLean.PanicFreeAotStepKindMatchFuel
+import SystemsLean.DestRemainingFuel
+import SystemsLean.DestCTermOk
+import SystemsLean.TyperRefuseBeforeEmit
+import SystemsLean.TyperFragment
+import SystemsLean.Cons
+import SystemsLean.UbClass
 

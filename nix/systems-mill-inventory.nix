@@ -859,6 +859,7 @@ let
       name = "slake-emit-freestanding-c";
       body = "FreestandingEmit";
       extras = emitBannerChain ++ [
+        "QuantElab"
         "FreestandingEmitLoad"
         "FreestandingEmitLoadScaffold"
       ];

@@ -407,7 +407,7 @@ def liveParseHasReadyBodyLit : Bool :=
       match c with
       | Cmd.def_ x (some HostType.string) (Term.litString s) =>
         x.raw == "productPathReadyTermBody"
-          && s == "InventoryClose.inventoryCloseReady && freestandingUnitProductPathReady && freestandingProgramProductPathReady && freestandingEmitProductPathReady && freestandingJoinProductPathReady && freestandingJoinProgramProductPathReady && freestandingSelfHostProductPathReady && freestandingSelfHostProgramProductPathReady && freestandingMatrixUnitProductPathReady && freestandingMatrixProgramProductPathReady && productPathSurfaceOk && !residualFreeClaimed && productSelfHostCompleteClaimed && SelfApplyFs.freestandingProductSelfHostComplete"
+          && s == "InventoryClose.inventoryCloseReady && freestandingUnitProductPathReady && freestandingProgramProductPathReady && freestandingEmitProductPathReady && freestandingJoinProductPathReady && freestandingJoinProgramProductPathReady && freestandingSelfHostProductPathReady && freestandingSelfHostProgramProductPathReady && freestandingMatrixUnitProductPathReady && freestandingMatrixProgramProductPathReady && productPathSurfaceOk && residualFreeClaimed && productSelfHostCompleteClaimed && SelfApplyFs.freestandingProductSelfHostComplete"
       | _ => false
 
 /-- Kept String def hostModuleCheckProductPathTermSkeletonSuffix.

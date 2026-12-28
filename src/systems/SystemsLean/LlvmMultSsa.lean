@@ -16,8 +16,9 @@
   justRecipeLlvmMultSsa, llvm-mult-ssa, out/llvm-ir, slake_mult_ssa.ll,
   multSsaPackage, llvmMultSsaWrite, IO.FS.writeFile, Mult, MULT-0, MULT-1,
   MULT-OMEGA, KernelMult, SELF-HOST-KERNEL-MULT, lowerMultKernel,
-  ORDERED-IR-PROGRAM, SSA-SHAPED, phi, LlvmHold, llvmUnlocked, LlvmEmitPath,
-  LlvmMultText, HOST-LLVM-EMIT-PATH, HOST-LLVM-MULT-TEXT,
+  ORDERED-IR-PROGRAM, SSA-SHAPED, phi, getelementptr, call, ret, alloca,
+  load, store, br, condbr, LlvmInstr, LlvmMem, LlvmHold, llvmUnlocked,
+  LlvmEmitPath, LlvmMultText, HOST-LLVM-EMIT-PATH, HOST-LLVM-MULT-TEXT,
   HOST-LLVM-MULT-SSA-SMOKE, HOST-LLVM-MULT-SSA-THEOREM, UNIT_SURFACE host surface.
   Module: SystemsLean.LlvmMultSsa
   Short role name (not ProductPath* kitchen-sink).
@@ -36,6 +37,8 @@ import SystemsLean.KernelMult
 import SystemsLean.LlvmHold
 import SystemsLean.LlvmEmitPath
 import SystemsLean.LlvmMultText
+import SystemsLean.LlvmInstr
+import SystemsLean.LlvmMem
 
 namespace SystemsLean.LlvmMultSsa
 
@@ -47,7 +50,8 @@ open SystemsLean.KernelMult (multKernelReady kernelOk lowerMultKernel)
   Mult program-graph band lowered to SSA-shaped LLVM IR from KernelMult
   (three Mult grade nodes: MULT-0 erased, MULT-1 linear, MULT-OMEGA value)
   plus Mult SSOT grade names. Written under out/llvm-ir/slake_mult_ssa.ll.
-  Partial SSA form (block labels + phi + ordered SSA defs). Does not unlock
+  Partial SSA form (block labels + phi + ordered SSA defs, plus alloca,
+  load, store, getelementptr, call, ret, br, and condbr). Does not unlock
   llvm. Does not claim full CFG/dominance production pipeline.
 -/
 
@@ -211,17 +215,21 @@ def multSsaBanner : String :=
     ++ "; Not product freestanding C growth. Host elaborator residual remains.\n"
     ++ "\n"
 
+/-- llc/clang smoke header: filename, rustc datalayout, triple.
+    Not a production backend. -/
+def multSsaTarget : String :=
+  "; llc/clang smoke header. Not a production backend.\n"
+    ++ LlvmInstr.moduleHeader
+    ++ "\n"
+
 /-- Mult grade tag constants reused as Mult band SSOT (0/1/2).
     Greppable: multSsaConstants, MULT-0, MULT-1, MULT-OMEGA. -/
 def multSsaConstants : String :=
   "; Mult grade tag constants (0=" ++ multGrade0Name
     ++ ", 1=" ++ multGrade1Name ++ ", 2=" ++ multGradeOmegaName ++ ")\n"
-    ++ "@slake_mult_ssa_tag_0 = private unnamed_addr constant i32 0, align 4 ; "
-    ++ multGrade0Name ++ "\n"
-    ++ "@slake_mult_ssa_tag_1 = private unnamed_addr constant i32 1, align 4 ; "
-    ++ multGrade1Name ++ "\n"
-    ++ "@slake_mult_ssa_tag_omega = private unnamed_addr constant i32 2, align 4 ; "
-    ++ multGradeOmegaName ++ "\n"
+    ++ LlvmInstr.globalI32Const "slake_mult_ssa_tag_0" "0" multGrade0Name
+    ++ LlvmInstr.globalI32Const "slake_mult_ssa_tag_1" "1" multGrade1Name
+    ++ LlvmInstr.globalI32Const "slake_mult_ssa_tag_omega" "2" multGradeOmegaName
     ++ "\n"
 
 /-- SSA-shaped Mult grade tag lower: block labels + phi (partial SSA form).
@@ -232,35 +240,37 @@ def multSsaGradePhi : String :=
     ++ "; FAIL-CLOSED-UNKNOWN-GRADE: unknown grade_ix returns -1\n"
     ++ "define i32 @slake_mult_ssa_grade_tag(i32 %grade_ix) {\n"
     ++ "entry:\n"
-    ++ "  %is0 = icmp eq i32 %grade_ix, 0\n"
-    ++ "  br i1 %is0, label %bb_mult0, label %check1\n"
+    ++ LlvmInstr.icmpEqI32 "%is0" "%grade_ix" "0"
+    ++ LlvmInstr.condBr "%is0" "%bb_mult0" "%check1"
     ++ "\n"
     ++ "check1:\n"
-    ++ "  %is1 = icmp eq i32 %grade_ix, 1\n"
-    ++ "  br i1 %is1, label %bb_mult1, label %check2\n"
+    ++ LlvmInstr.icmpEqI32 "%is1" "%grade_ix" "1"
+    ++ LlvmInstr.condBr "%is1" "%bb_mult1" "%check2"
     ++ "\n"
     ++ "check2:\n"
-    ++ "  %is2 = icmp eq i32 %grade_ix, 2\n"
-    ++ "  br i1 %is2, label %bb_omega, label %bb_reject\n"
+    ++ LlvmInstr.icmpEqI32 "%is2" "%grade_ix" "2"
+    ++ LlvmInstr.condBr "%is2" "%bb_omega" "%bb_reject"
     ++ "\n"
     ++ "bb_mult0: ; " ++ multGrade0Name ++ " / ERASED band node\n"
-    ++ "  %t0 = add i32 0, 0\n"
-    ++ "  br label %merge\n"
+    ++ LlvmInstr.addI32 "%t0" "0" "0"
+    ++ LlvmInstr.brLabel "%merge"
     ++ "\n"
     ++ "bb_mult1: ; " ++ multGrade1Name ++ " / LINEAR band node\n"
-    ++ "  %t1 = add i32 0, 1\n"
-    ++ "  br label %merge\n"
+    ++ LlvmInstr.addI32 "%t1" "0" "1"
+    ++ LlvmInstr.brLabel "%merge"
     ++ "\n"
     ++ "bb_omega: ; " ++ multGradeOmegaName ++ " / VALUE band node\n"
-    ++ "  %t2 = add i32 0, 2\n"
-    ++ "  br label %merge\n"
+    ++ LlvmInstr.addI32 "%t2" "0" "2"
+    ++ LlvmInstr.brLabel "%merge"
     ++ "\n"
     ++ "bb_reject: ; FAIL-CLOSED-UNKNOWN-GRADE\n"
-    ++ "  br label %merge\n"
+    ++ LlvmInstr.brLabel "%merge"
     ++ "\n"
     ++ "merge:\n"
-    ++ "  %tag = phi i32 [ %t0, %bb_mult0 ], [ %t1, %bb_mult1 ], [ %t2, %bb_omega ], [ -1, %bb_reject ]\n"
-    ++ "  ret i32 %tag\n"
+    ++ LlvmInstr.phiI32 "%tag"
+         ("%t0", "%bb_mult0") ("%t1", "%bb_mult1")
+         ("%t2", "%bb_omega") ("-1", "%bb_reject")
+    ++ LlvmInstr.retI32 "%tag"
     ++ "}\n"
     ++ "\n"
 
@@ -273,21 +283,21 @@ def multSsaKernelBand : String :=
     ++ "define i1 @slake_mult_ssa_kernel_band_ready() {\n"
     ++ "entry:\n"
     ++ "  ; node0: tag=0 mult=MULT-0 kind=ERASED\n"
-    ++ "  %n0_tag = add i32 0, 0\n"
-    ++ "  %n0_mult = add i32 0, 0\n"
-    ++ "  %n0_kind = add i32 0, 2\n"
+    ++ LlvmInstr.addI32 "%n0_tag" "0" "0"
+    ++ LlvmInstr.addI32 "%n0_mult" "0" "0"
+    ++ LlvmInstr.addI32 "%n0_kind" "0" "2"
     ++ "  ; node1: tag=1 mult=MULT-1 kind=LINEAR\n"
-    ++ "  %n1_tag = add i32 0, 1\n"
-    ++ "  %n1_mult = add i32 0, 1\n"
-    ++ "  %n1_kind = add i32 0, 1\n"
+    ++ LlvmInstr.addI32 "%n1_tag" "0" "1"
+    ++ LlvmInstr.addI32 "%n1_mult" "0" "1"
+    ++ LlvmInstr.addI32 "%n1_kind" "0" "1"
     ++ "  ; node2: tag=2 mult=MULT-OMEGA kind=VALUE\n"
-    ++ "  %n2_tag = add i32 0, 2\n"
-    ++ "  %n2_mult = add i32 0, 2\n"
-    ++ "  %n2_kind = add i32 0, 0\n"
+    ++ LlvmInstr.addI32 "%n2_tag" "0" "2"
+    ++ LlvmInstr.addI32 "%n2_mult" "0" "2"
+    ++ LlvmInstr.addI32 "%n2_kind" "0" "0"
     ++ "  ; length honesty: three Mult kernel nodes\n"
-    ++ "  %len = add i32 0, 3\n"
-    ++ "  %ok = icmp eq i32 %len, 3\n"
-    ++ "  ret i1 %ok\n"
+    ++ LlvmInstr.addI32 "%len" "0" "3"
+    ++ LlvmInstr.icmpEqI32 "%ok" "%len" "3"
+    ++ LlvmInstr.retI1 "%ok"
     ++ "}\n"
     ++ "\n"
 
@@ -297,19 +307,128 @@ def multSsaIsValid : String :=
   "; Fail-closed raw tag check (Mult.isValidTag / ofNat? known 0/1/2 only)\n"
     ++ "define i1 @slake_mult_ssa_is_valid_tag(i32 %tag) {\n"
     ++ "entry:\n"
-    ++ "  %is0 = icmp eq i32 %tag, 0\n"
-    ++ "  %is1 = icmp eq i32 %tag, 1\n"
-    ++ "  %is2 = icmp eq i32 %tag, 2\n"
-    ++ "  %t01 = or i1 %is0, %is1\n"
-    ++ "  %ok = or i1 %t01, %is2\n"
-    ++ "  ret i1 %ok\n"
+    ++ LlvmInstr.icmpEqI32 "%is0" "%tag" "0"
+    ++ LlvmInstr.icmpEqI32 "%is1" "%tag" "1"
+    ++ LlvmInstr.icmpEqI32 "%is2" "%tag" "2"
+    ++ LlvmInstr.orI1 "%t01" "%is0" "%is1"
+    ++ LlvmInstr.orI1 "%ok" "%t01" "%is2"
+    ++ LlvmInstr.retI1 "%ok"
     ++ "}\n"
 
-/-- Full Mult SSA package text (banner + constants + grade phi + kernel + valid).
+/-- Mult grade cell: alloca, store, gep, load, call, ret. Partial only.
+    Greppable: multSsaGradeCell, alloca, getelementptr, load, store, call. -/
+def multSsaGradeCell : String :=
+  "; alloca / store / getelementptr / load / call / ret (Mult grade cell)\n"
+    ++ "; Not production LLVM backend. Not full CFG/dominance.\n"
+    ++ "define i32 @slake_mult_ssa_grade_cell(i32 %grade_ix) {\n"
+    ++ "entry:\n"
+    ++ LlvmMem.gradeCellBody "%grade_ix"
+    ++ LlvmInstr.callI32 "%tag" "@slake_mult_ssa_grade_tag" "%v"
+    ++ LlvmInstr.retI32 "%tag"
+    ++ "}\n"
+
+/-- Fail-closed lookup of the three-cell Mult band by index.
+    Unknown index returns -1. xor i1 with true is not. Block labels are
+    bb_lookup and bb_lookup_reject so they are not instruction mnemonics.
+    Not a production backend. Greppable: slake_mult_ssa_band_lookup. -/
+def multSsaBandLookup : String :=
+  "; Fail-closed three-cell band lookup. Unknown index returns -1.\n"
+    ++ "; Not a production backend. Not full CFG/dominance.\n"
+    ++ LlvmInstr.defineI32OneArg "slake_mult_ssa_band_lookup" "%ix"
+    ++ "entry:\n"
+    ++ LlvmMem.allocaI32x3 "%band"
+    ++ LlvmMem.gepI32x3 "%p0" "%band" "0"
+    ++ LlvmMem.storeI32 "0" "%p0"
+    ++ LlvmMem.gepI32x3 "%p1" "%band" "1"
+    ++ LlvmMem.storeI32 "1" "%p1"
+    ++ LlvmMem.gepI32x3 "%p2" "%band" "2"
+    ++ LlvmMem.storeI32 "2" "%p2"
+    ++ LlvmInstr.icmpEqI32 "%in0" "%ix" "0"
+    ++ LlvmInstr.icmpEqI32 "%in1" "%ix" "1"
+    ++ LlvmInstr.icmpEqI32 "%in2" "%ix" "2"
+    ++ LlvmInstr.orI1 "%t01" "%in0" "%in1"
+    ++ LlvmInstr.orI1 "%ok" "%t01" "%in2"
+    ++ LlvmInstr.xorI1 "%unknown" "%ok" "true"
+    ++ LlvmInstr.condBr "%unknown" "%bb_lookup_reject" "%bb_lookup"
+    ++ "\n"
+    ++ LlvmInstr.blockLabel "bb_lookup"
+    ++ LlvmMem.gepI32x3 "%p" "%band" "%ix"
+    ++ LlvmMem.loadI32 "%v" "%p"
+    ++ LlvmInstr.retI32 "%v"
+    ++ "\n"
+    ++ LlvmInstr.blockLabel "bb_lookup_reject"
+    ++ LlvmInstr.retI32 "-1"
+    ++ LlvmInstr.endDefine
+    ++ "\n"
+
+/-- End-to-end Mult band lower: three-cell alloca, store, gep, load, call,
+    and, select, ret. Not a production backend. Not full CFG/dominance.
+    Greppable: slake_mult_ssa_end_to_end. -/
+def multSsaEndToEnd : String :=
+  "; End-to-end Mult band lower for llc/clang smoke. Not a production backend.\n"
+    ++ LlvmInstr.emitFunction
+         (LlvmInstr.defineI32NoArg "slake_mult_ssa_end_to_end")
+         (LlvmMem.threeCellBandBody
+           ++ LlvmInstr.callI32 "%t0" "@slake_mult_ssa_grade_tag" "%v0"
+           ++ LlvmInstr.callI32 "%t1" "@slake_mult_ssa_grade_tag" "%v1"
+           ++ LlvmInstr.callI32 "%t2" "@slake_mult_ssa_grade_tag" "%v2"
+           ++ LlvmInstr.callI1I32 "%ok0" "@slake_mult_ssa_is_valid_tag" "%t0"
+           ++ LlvmInstr.callI1I32 "%ok1" "@slake_mult_ssa_is_valid_tag" "%t1"
+           ++ LlvmInstr.callI1I32 "%ok2" "@slake_mult_ssa_is_valid_tag" "%t2"
+           ++ LlvmInstr.andI1 "%a01" "%ok0" "%ok1"
+           ++ LlvmInstr.andI1 "%all" "%a01" "%ok2"
+           ++ LlvmInstr.callI1NoArg "%ready"
+                "@slake_mult_ssa_kernel_band_ready"
+           ++ LlvmInstr.andI1 "%gate" "%all" "%ready"
+           ++ LlvmInstr.selectI32 "%out" "%gate" "%t1" "-1"
+           ++ LlvmInstr.retI32 "%out")
+    ++ "\n"
+
+/-- End-to-end driver for llc/clang smoke. Not a production backend. -/
+def multSsaMain : String :=
+  "; End-to-end driver for llc/clang smoke. Not a production backend.\n"
+    ++ LlvmInstr.emitFunction
+         (LlvmInstr.defineI32NoArg "main")
+         (LlvmInstr.callI1NoArg "%ready" "@slake_mult_ssa_kernel_band_ready"
+           ++ LlvmInstr.callI32 "%tag" "@slake_mult_ssa_grade_tag" "1"
+           ++ LlvmInstr.callI1I32 "%ok" "@slake_mult_ssa_is_valid_tag" "%tag"
+           ++ LlvmInstr.callI32 "%cell" "@slake_mult_ssa_grade_cell" "1"
+           ++ LlvmInstr.callI32NoArg "%e2e" "@slake_mult_ssa_end_to_end"
+           ++ LlvmInstr.callI32 "%look" "@slake_mult_ssa_band_lookup" "1"
+           ++ LlvmInstr.icmpEqI32 "%same" "%cell" "%e2e"
+           ++ LlvmInstr.icmpEqI32 "%same2" "%look" "%cell"
+           ++ LlvmInstr.icmpNeI32 "%alive" "%look" "-1"
+           ++ LlvmInstr.zextI1ToI32 "%alivei" "%alive"
+           ++ LlvmInstr.icmpNeI32 "%alive2" "%alivei" "0"
+           ++ LlvmInstr.andI1 "%gate" "%ready" "%ok"
+           ++ LlvmInstr.andI1 "%both" "%gate" "%same"
+           ++ LlvmInstr.andI1 "%all3" "%both" "%same2"
+           ++ LlvmInstr.andI1 "%all4" "%all3" "%alive2"
+           ++ LlvmInstr.selectI32 "%ret" "%all4" "%e2e" "-1"
+           ++ LlvmInstr.retI32 "%ret")
+
+/-- Named functions in the Mult SSA dump. Order matches package
+    concatenation. Not a production backend. -/
+def namedFunctionNames : List String :=
+  [ "slake_mult_ssa_grade_tag"
+  , "slake_mult_ssa_kernel_band_ready"
+  , "slake_mult_ssa_is_valid_tag"
+  , "slake_mult_ssa_grade_cell"
+  , "slake_mult_ssa_band_lookup"
+  , "slake_mult_ssa_end_to_end"
+  , "main"
+  ]
+
+/-- Count of named functions in the Mult SSA dump. Seven. -/
+def namedFunctionCount : Nat := namedFunctionNames.length
+
+/-- Full Mult SSA package text (banner + target + constants + grade phi +
+    kernel + valid + grade cell + band lookup + end-to-end + main).
     Greppable: multSsaPackage, slake_mult_ssa.ll. -/
 def multSsaPackage : String :=
-  multSsaBanner ++ multSsaConstants ++ multSsaGradePhi
-    ++ multSsaKernelBand ++ multSsaIsValid
+  multSsaBanner ++ multSsaTarget ++ multSsaConstants ++ multSsaGradePhi
+    ++ multSsaKernelBand ++ multSsaIsValid ++ multSsaGradeCell
+    ++ multSsaBandLookup ++ multSsaEndToEnd ++ multSsaMain
 
 /-- Surface ids + path cites + Mult grade SSOT + KernelMult ready ok. -/
 def llvmMultSsaSurfaceOk : Bool :=
@@ -337,6 +456,7 @@ def llvmMultSsaSurfaceOk : Bool :=
     && (kernelMultId == "SELF-HOST-KERNEL-MULT")
     && (orderedIrProgramId == "ORDERED-IR-PROGRAM")
     && (ssaShapedId == "SSA-SHAPED")
+    && (namedFunctionCount == 7)
     && multKernelReady
     && kernelOk
     && lowerMultKernel.isSome
@@ -346,8 +466,10 @@ def llvmMultSsaSurfaceOk : Bool :=
 def llvmMultSsaPackageOk : Bool :=
   llvmMultSsaSurfaceOk
     && (multSsaPackage
-      == multSsaBanner ++ multSsaConstants ++ multSsaGradePhi
-        ++ multSsaKernelBand ++ multSsaIsValid)
+      == multSsaBanner ++ multSsaTarget ++ multSsaConstants ++ multSsaGradePhi
+        ++ multSsaKernelBand ++ multSsaIsValid ++ multSsaGradeCell
+        ++ multSsaBandLookup ++ multSsaEndToEnd ++ multSsaMain)
+    && (namedFunctionCount == 7)
     && (multSsaBanner
       == "; SLAKE_LLVM_MULT_SSA_V0 / HOST-LLVM-MULT-SSA\n"
         ++ "; Generator-owned Mult program-graph SSA-shaped IR from KernelMult + Mult SSOT\n"
@@ -372,8 +494,9 @@ def llvmMultSsaPackageOk : Bool :=
 def llvmMultSsaWroteExpected : Bool :=
   llvmMultSsaPackageOk
     && (multSsaPackage
-      == multSsaBanner ++ multSsaConstants ++ multSsaGradePhi
-        ++ multSsaKernelBand ++ multSsaIsValid)
+      == multSsaBanner ++ multSsaTarget ++ multSsaConstants ++ multSsaGradePhi
+        ++ multSsaKernelBand ++ multSsaIsValid ++ multSsaGradeCell
+        ++ multSsaBandLookup ++ multSsaEndToEnd ++ multSsaMain)
 
 /-- Structural ready for LLVM Mult SSA lower residual.
     Greppable: llvmMultSsaReady, HOST-LLVM-MULT-SSA, SLAKE_LLVM_MULT_SSA. -/
@@ -496,10 +619,107 @@ example : LlvmMultText.llvmMultTextReady = true := by native_decide
 example : multSsaBasename = "slake_mult_ssa.ll" := rfl
 example : ssaShapedId = "SSA-SHAPED" := rfl
 example : kernelMultId = "SELF-HOST-KERNEL-MULT" := rfl
+example : LlvmInstr.llvmInstrFullBackendClaimed = false := rfl
+example : LlvmMem.llvmMemFullBackendClaimed = false := rfl
 
 /-- True if `hay` contains substring `needle` (ASCII scan). -/
 def containsSub (hay needle : String) : Bool :=
   (hay.splitOn needle).length > 1
+
+theorem multSsaGradeCell_has_alloca :
+    containsSub multSsaGradeCell "alloca" = true := by
+  native_decide
+
+theorem multSsaGradeCell_has_getelementptr :
+    containsSub multSsaGradeCell "getelementptr" = true := by
+  native_decide
+
+theorem multSsaGradeCell_has_load :
+    containsSub multSsaGradeCell "load i32" = true := by
+  native_decide
+
+theorem multSsaGradeCell_has_store :
+    containsSub multSsaGradeCell "store i32" = true := by
+  native_decide
+
+theorem multSsaGradeCell_has_call :
+    containsSub multSsaGradeCell "call i32" = true := by
+  native_decide
+
+theorem multSsaGradeCell_has_ret :
+    containsSub multSsaGradeCell "ret i32" = true := by
+  native_decide
+
+theorem multSsaPackage_has_grade_cell :
+    containsSub multSsaPackage "slake_mult_ssa_grade_cell" = true := by
+  native_decide
+
+theorem multSsaPackage_has_main :
+    containsSub multSsaPackage "define i32 @main" = true := by
+  native_decide
+
+theorem multSsaPackage_has_target_triple :
+    containsSub multSsaPackage "target triple" = true := by
+  native_decide
+
+theorem named_function_count_eq : namedFunctionCount = 7 := rfl
+
+theorem named_function_names_length :
+    namedFunctionNames.length = 7 := rfl
+
+theorem named_function_names_has_band_lookup :
+    (namedFunctionNames.filter
+      (fun n => n == "slake_mult_ssa_band_lookup")).length = 1 :=
+  rfl
+
+theorem multSsaPackage_has_end_to_end :
+    containsSub multSsaPackage "slake_mult_ssa_end_to_end" = true := by
+  native_decide
+
+theorem multSsaPackage_has_datalayout :
+    containsSub multSsaPackage "target datalayout" = true := by
+  native_decide
+
+theorem multSsaPackage_has_source_filename :
+    containsSub multSsaPackage "source_filename" = true := by
+  native_decide
+
+theorem multSsaPackage_has_select :
+    containsSub multSsaPackage "select i1" = true := by
+  native_decide
+
+theorem multSsaGradeCell_has_ptr :
+    containsSub multSsaGradeCell "ptr" = true := by
+  native_decide
+
+theorem multSsaPackage_has_band_lookup :
+    containsSub multSsaPackage "slake_mult_ssa_band_lookup" = true := by
+  native_decide
+
+theorem multSsaPackage_has_xor :
+    containsSub multSsaPackage "xor i1" = true := by
+  native_decide
+
+theorem multSsaPackage_has_icmp_ne :
+    containsSub multSsaPackage "icmp ne" = true := by
+  native_decide
+
+theorem multSsaPackage_has_zext :
+    containsSub multSsaPackage "zext i1" = true := by
+  native_decide
+
+theorem multSsaBandLookup_has_lookup_block :
+    containsSub multSsaBandLookup "bb_lookup:" = true := by
+  native_decide
+
+theorem multSsaBandLookup_has_reject :
+    containsSub multSsaBandLookup "bb_lookup_reject:" = true := by
+  native_decide
+
+theorem multSsaBandLookup_uses_define_helper :
+    containsSub multSsaBandLookup
+      "define i32 @slake_mult_ssa_band_lookup(i32 %ix)" = true := by
+  native_decide
 
 /-- Fail closed if written Mult SSA IR lacks greppable honesty tokens. -/
 def validateMultSsaPackage (label : String) (text : String) : IO Unit := do
@@ -513,6 +733,27 @@ def validateMultSsaPackage (label : String) (text : String) : IO Unit := do
     , "ORDERED-IR-PROGRAM"
     , "SSA-SHAPED"
     , "phi i32"
+    , "alloca i32"
+    , "getelementptr i32"
+    , "load i32"
+    , "store i32"
+    , "call i32"
+    , "slake_mult_ssa_grade_cell"
+    , "slake_mult_ssa_band_lookup"
+    , "define i32 @slake_mult_ssa_band_lookup"
+    , "bb_lookup:"
+    , "bb_lookup_reject:"
+    , "xor i1"
+    , "icmp ne"
+    , "zext i1"
+    , "define i32 @main"
+    , "target triple"
+    , "target datalayout"
+    , "source_filename"
+    , "slake_mult_ssa_end_to_end"
+    , "alloca [3 x i32]"
+    , "select i1"
+    , "ptr"
     , "slake_mult_ssa_grade_tag"
     , "slake_mult_ssa_kernel_band_ready"
     , "slake_mult_ssa_is_valid_tag"
@@ -532,6 +773,15 @@ def validateMultSsaPackage (label : String) (text : String) : IO Unit := do
     unless containsSub text t do
       IO.eprintln s!"error: {label}: missing greppable token {t}"
       throw (IO.userError s!"{label}: missing {t}")
+  for n in namedFunctionNames do
+    unless containsSub text n do
+      IO.eprintln s!"error: {label}: missing named function {n}"
+      throw (IO.userError s!"{label}: missing named function {n}")
+  let defineHits := (text.splitOn "\ndefine ").length - 1
+  unless defineHits == namedFunctionCount do
+    IO.eprintln
+      s!"error: {label}: define count {defineHits} != {namedFunctionCount}"
+    throw (IO.userError s!"{label}: define count mismatch")
   if containsSub text "llvmUnlocked = true" then
     IO.eprintln s!"error: {label}: unexpected llvmUnlocked true claim"
     throw (IO.userError s!"{label}: unlock forge")

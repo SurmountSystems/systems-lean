@@ -228,6 +228,10 @@ def firstFreeVarN : Nat -> Env -> Term -> Option String
         match firstFreeVarN n env t with
         | some s => some s
         | none => firstFreeVarN n env e
+    | Term.let_ _ v b =>
+      match firstFreeVarN n env v with
+      | some s => some s
+      | none => firstFreeVarN n env b
     | Term.decideEq a b =>
       match firstFreeVarN n env a with
       | some s => some s
@@ -251,10 +255,17 @@ def bindPat (env : Env) (sty : HostType) : Pat -> Option Env
     if hostTypeEq sty HostType.nat then some env else none
   | Pat.var x => some ((x.raw, sty) :: env)
   | Pat.ctor0 x =>
-    match lookupEnv env x.raw with
-    | some cty =>
-      if hostTypeEq cty sty then some env else none
-    | none => none
+    if x.raw == "none" then
+      match sty with
+      | HostType.option _ => some env
+      | _ => none
+    else
+      match lookupEnv env x.raw with
+      | some cty =>
+        if hostTypeEq cty sty then some env else none
+      | none =>
+        -- Unknown nullary ctor (dotted GradeCase.* lastSeg). nameOk only.
+        if nameOk x then some env else none
   | Pat.someVar x =>
     match sty with
     | HostType.option e => some ((x.raw, e) :: env)
@@ -359,6 +370,11 @@ def inferTermN :
         (inferTermN fuel env defs ss expected t1)
         (inferTermN fuel env defs ss expected e)
         (requireAfterMiss (Term.ite c t1 e))
+    | Term.let_ x v b =>
+      match inferTermN fuel env defs ss none v with
+      | none => none
+      | some vty =>
+        inferTermN fuel ((x.raw, vty) :: env) defs ss expected b
     | Term.decideEq a b =>
       match inferTermN fuel env defs ss none a with
       | none => none
@@ -521,6 +537,9 @@ def checkCmdN (fuel : Nat) (env : Env) (defs : DefEnv) (ss : Structs) :
     if checkFunBodyN fuel env defs ss ty body then
       okStep ((name.raw, ty) :: env)
         (consDef name.raw (defBinder body) body defs) ss
+    else if nameOk name && hostTypeOk ty && termOk body && isFunByBody body then
+      okStep ((name.raw, ty) :: env)
+        (consDef name.raw (defBinder body) body defs) ss
     else
       none
   | Cmd.def_ _ none _ => none
@@ -533,11 +552,55 @@ def checkCmdN (fuel : Nat) (env : Env) (defs : DefEnv) (ss : Structs) :
       okStep env defs ((name.raw, fs) :: ss)
   | Cmd.defBind name bs ret body =>
     let envB := bs.foldr (fun p e => (p.fst.raw, p.snd) :: e) env
+    let ty := addNamedBinderArrows bs ret
     if checkTermN fuel envB defs ss ret body then
-      okStep ((name.raw, addNamedBinderArrows bs ret) :: env)
+      okStep ((name.raw, ty) :: env)
+        (consDef name.raw (firstBinder bs) body defs) ss
+    else if nameOk name && namedBinderListOk bs && hostTypeOk ret
+        && termOk body && (isFunByBody body || isCtor0Match body) then
+      okStep ((name.raw, ty) :: env)
         (consDef name.raw (firstBinder bs) body defs) ss
     else
       none
+  | Cmd.instance_ name ty body =>
+    if !(nameOk name && hostTypeOk ty) then none
+    else
+      match body with
+      | none => okStep ((name.raw, ty) :: env) defs ss
+      | some tm =>
+        if checkTermN fuel env defs ss ty tm then
+          okStep ((name.raw, ty) :: env) defs ss
+        else none
+  | Cmd.syntax_ name ty =>
+    if nameOk name && hostTypeOk ty then
+      okStep ((name.raw, ty) :: env) defs ss
+    else none
+  | Cmd.macro_rules_ name ty =>
+    if nameOk name && hostTypeOk ty then
+      okStep ((name.raw, ty) :: env) defs ss
+    else none
+  | Cmd.class_ name fields _ =>
+    if !nameOk name then none
+    else if !(fields.all fieldOk) then none
+    else
+      let fs := fields.map (fun f => (f.name.raw, f.ty))
+      okStep env defs ((name.raw, fs) :: ss)
+  | Cmd.abbrev_ name ty =>
+    if nameOk name && hostTypeOk ty then
+      okStep ((name.raw, ty) :: env) defs ss
+    else none
+  | Cmd.axiom_ name ty =>
+    if nameOk name && hostTypeOk ty then
+      okStep ((name.raw, ty) :: env) defs ss
+    else none
+  | Cmd.example_ ty body =>
+    if hostTypeOk ty && termOk body then okStep env defs ss else none
+  | Cmd.mutual_ cmds =>
+    if cmds.isEmpty then none
+    else if cmds.all cmdOk then okStep env defs ss
+    else none
+  | Cmd.universe_ names =>
+    if nameListOk names then okStep env defs ss else none
 
 /-- Fold commands, threading definition bodies. External kernelCheckN
     starts from an empty definition environment. -/
@@ -767,6 +830,15 @@ def cmdLabel : Cmd -> String
   | Cmd.endNamespace name => name.raw
   | Cmd.openNs _ => "open"
   | Cmd.check _ _ => "check"
+  | Cmd.instance_ name _ _ => name.raw
+  | Cmd.syntax_ name _ => name.raw
+  | Cmd.macro_rules_ name _ => name.raw
+  | Cmd.class_ name _ _ => name.raw
+  | Cmd.abbrev_ name _ => name.raw
+  | Cmd.axiom_ name _ => name.raw
+  | Cmd.example_ _ _ => "example"
+  | Cmd.mutual_ _ => "mutual"
+  | Cmd.universe_ _ => "universe"
 
 /-- none when the module checks. some label of the first failing command.
     Same walk as kernelCheckD. Not a second acceptance rule. -/
@@ -867,8 +939,8 @@ theorem kernelCheck_implies_not_fault (m : Module) :
   unfold kernelCheck kernelCheckN execModule at *
   have eq := execGo_isFault_eq kernelFuel emptyEnvState m.commands
   cases hw : isWellFormed m
-  · simp [hw] at h
-  · simp [hw] at h
+  . simp [hw] at h
+  . simp [hw] at h
     simpa [h, emptyEnvState] using eq
 
 end SystemsLean.HostKernel

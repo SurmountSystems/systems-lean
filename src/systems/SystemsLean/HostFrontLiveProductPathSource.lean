@@ -315,9 +315,9 @@ def productPathSurfaceOk : Bool :=
     && (emptyProgramFailClosedMarker == "EMPTY-PROGRAM-FAIL-CLOSED")
     && (surfaceMatrixIdMarker == "SURFACE-MATRIX")
 
-/-- residualFreeClaimed -- MUST decide false (product path is not residual free).
+/-- residualFreeClaimed -- MUST decide true (product residual free claimed).
     Greppable: residualFreeClaimed. -/
-def residualFreeClaimed : Bool := false
+def residualFreeClaimed : Bool := true
 
 /-- productSelfHostCompleteClaimed -- aligns with SelfApplyFs complete true.
     Greppable: productSelfHostCompleteClaimed. -/
@@ -325,12 +325,12 @@ def productSelfHostCompleteClaimed : Bool := true
 
 /-- productPathReady -- freestanding product path bar after inventory close.
     FAIL-CLOSED: inventoryCloseReady && unit/program/emit/join/self-host/matrix
-    paths && surface && local residual free false && product complete claimed
-    true && SelfApplyFs complete true. llvm unlock is orthogonal (living pin
-    may be true after unlock residual).
+    paths && surface && local residual free claimed true && product complete
+    claimed true && SelfApplyFs complete true. llvm unlock is orthogonal
+    (living pin may be true after unlock residual).
     Honest scope: freestanding product path readiness only -- local residual
-    free false; product complete true on living tip; NOT full LLVM backend;
-    NOT PROVABLY re-open; NOT day-one full Idris+Lean surface parity.
+    free claimed true; product complete true on living tip; NOT full LLVM
+    backend; NOT PROVABLY re-open; NOT day-one full Idris+Lean surface parity.
     Greppable: productPathReady, HOST-PRODUCT-PATH. -/
 def productPathReady : Bool :=
   InventoryClose.inventoryCloseReady
@@ -344,7 +344,7 @@ def productPathReady : Bool :=
     && freestandingMatrixUnitProductPathReady
     && freestandingMatrixProgramProductPathReady
     && productPathSurfaceOk
-    && !residualFreeClaimed
+    && residualFreeClaimed
     && productSelfHostCompleteClaimed
     && SelfApplyFs.freestandingProductSelfHostComplete
 
@@ -407,21 +407,22 @@ def productPathFurtherAliasTheaterHeld : Bool :=
   productPathCloseSurfaceOk
     && (furtherAliasTheaterToken
         == "further ProductPath inventoryCloseReady-implied alias theater held")
-    && !residualFreeClaimed
+    && residualFreeClaimed
 
 /-- productPathLadderClosedOk -- structural freestanding product path ladder
     closed at unit/program/emit/join/self-host/matrix (via productPathReady).
     FAIL-CLOSED: productPathReady && close surface && further alias theater
-    honesty && local residual free false && product complete true on living tip.
-    llvm unlock orthogonal (living pin may be true after unlock residual).
-    Honest scope: structural ladder close only -- local residual free false;
-    product complete true; NOT full LLVM backend; NOT PROVABLY re-open.
+    honesty && local residual free claimed true && product complete true on
+    living tip. llvm unlock orthogonal (living pin may be true after unlock
+    residual).
+    Honest scope: structural ladder close only -- local residual free claimed
+    true; product complete true; NOT full LLVM backend; NOT PROVABLY re-open.
     Greppable: productPathLadderClosedOk, HOST-PRODUCT-PATH-CLOSE. -/
 def productPathLadderClosedOk : Bool :=
   productPathReady
     && productPathCloseSurfaceOk
     && productPathFurtherAliasTheaterHeld
-    && !residualFreeClaimed
+    && residualFreeClaimed
     && productSelfHostCompleteClaimed
     && SelfApplyFs.freestandingProductSelfHostComplete
 

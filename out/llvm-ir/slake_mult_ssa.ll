@@ -13,6 +13,11 @@
 ; Not Rust-native link. Not freestanding residual free re-open.
 ; Not product freestanding C growth. Host elaborator residual remains.
 
+; llc/clang smoke header. Not a production backend.
+source_filename = "out/llvm-ir/slake_mult_ssa.ll"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-unknown-linux-gnu"
+
 ; Mult grade tag constants (0=MULT-0, 1=MULT-1, 2=MULT-OMEGA)
 @slake_mult_ssa_tag_0 = private unnamed_addr constant i32 0, align 4 ; MULT-0
 @slake_mult_ssa_tag_1 = private unnamed_addr constant i32 1, align 4 ; MULT-1
@@ -85,4 +90,91 @@ entry:
   %t01 = or i1 %is0, %is1
   %ok = or i1 %t01, %is2
   ret i1 %ok
+}
+; alloca / store / getelementptr / load / call / ret (Mult grade cell)
+; Not production LLVM backend. Not full CFG/dominance.
+define i32 @slake_mult_ssa_grade_cell(i32 %grade_ix) {
+entry:
+  %cell = alloca i32, align 4
+  store i32 %grade_ix, ptr %cell, align 4
+  %p = getelementptr i32, ptr %cell, i32 0
+  %v = load i32, ptr %p, align 4
+  %tag = call i32 @slake_mult_ssa_grade_tag(i32 %v)
+  ret i32 %tag
+}
+; Fail-closed three-cell band lookup. Unknown index returns -1.
+; Not a production backend. Not full CFG/dominance.
+define i32 @slake_mult_ssa_band_lookup(i32 %ix) {
+entry:
+  %band = alloca [3 x i32], align 4
+  %p0 = getelementptr [3 x i32], ptr %band, i32 0, i32 0
+  store i32 0, ptr %p0, align 4
+  %p1 = getelementptr [3 x i32], ptr %band, i32 0, i32 1
+  store i32 1, ptr %p1, align 4
+  %p2 = getelementptr [3 x i32], ptr %band, i32 0, i32 2
+  store i32 2, ptr %p2, align 4
+  %in0 = icmp eq i32 %ix, 0
+  %in1 = icmp eq i32 %ix, 1
+  %in2 = icmp eq i32 %ix, 2
+  %t01 = or i1 %in0, %in1
+  %ok = or i1 %t01, %in2
+  %unknown = xor i1 %ok, true
+  br i1 %unknown, label %bb_lookup_reject, label %bb_lookup
+
+bb_lookup:
+  %p = getelementptr [3 x i32], ptr %band, i32 0, i32 %ix
+  %v = load i32, ptr %p, align 4
+  ret i32 %v
+
+bb_lookup_reject:
+  ret i32 -1
+}
+
+; End-to-end Mult band lower for llc/clang smoke. Not a production backend.
+define i32 @slake_mult_ssa_end_to_end() {
+entry:
+  %band = alloca [3 x i32], align 4
+  %p0 = getelementptr [3 x i32], ptr %band, i32 0, i32 0
+  store i32 0, ptr %p0, align 4
+  %p1 = getelementptr [3 x i32], ptr %band, i32 0, i32 1
+  store i32 1, ptr %p1, align 4
+  %p2 = getelementptr [3 x i32], ptr %band, i32 0, i32 2
+  store i32 2, ptr %p2, align 4
+  %v0 = load i32, ptr %p0, align 4
+  %v1 = load i32, ptr %p1, align 4
+  %v2 = load i32, ptr %p2, align 4
+  %t0 = call i32 @slake_mult_ssa_grade_tag(i32 %v0)
+  %t1 = call i32 @slake_mult_ssa_grade_tag(i32 %v1)
+  %t2 = call i32 @slake_mult_ssa_grade_tag(i32 %v2)
+  %ok0 = call i1 @slake_mult_ssa_is_valid_tag(i32 %t0)
+  %ok1 = call i1 @slake_mult_ssa_is_valid_tag(i32 %t1)
+  %ok2 = call i1 @slake_mult_ssa_is_valid_tag(i32 %t2)
+  %a01 = and i1 %ok0, %ok1
+  %all = and i1 %a01, %ok2
+  %ready = call i1 @slake_mult_ssa_kernel_band_ready()
+  %gate = and i1 %all, %ready
+  %out = select i1 %gate, i32 %t1, i32 -1
+  ret i32 %out
+}
+
+; End-to-end driver for llc/clang smoke. Not a production backend.
+define i32 @main() {
+entry:
+  %ready = call i1 @slake_mult_ssa_kernel_band_ready()
+  %tag = call i32 @slake_mult_ssa_grade_tag(i32 1)
+  %ok = call i1 @slake_mult_ssa_is_valid_tag(i32 %tag)
+  %cell = call i32 @slake_mult_ssa_grade_cell(i32 1)
+  %e2e = call i32 @slake_mult_ssa_end_to_end()
+  %look = call i32 @slake_mult_ssa_band_lookup(i32 1)
+  %same = icmp eq i32 %cell, %e2e
+  %same2 = icmp eq i32 %look, %cell
+  %alive = icmp ne i32 %look, -1
+  %alivei = zext i1 %alive to i32
+  %alive2 = icmp ne i32 %alivei, 0
+  %gate = and i1 %ready, %ok
+  %both = and i1 %gate, %same
+  %all3 = and i1 %both, %same2
+  %all4 = and i1 %all3, %alive2
+  %ret = select i1 %all4, i32 %e2e, i32 -1
+  ret i32 %ret
 }

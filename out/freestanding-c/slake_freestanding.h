@@ -3,7 +3,8 @@
 /* SLAKE_EMIT_FREESTANDING_C_V0. UNIT_SURFACE. RUNTIME-FS. no product GC. */
 /* not Lean managed runtime. product residual free. not PROVABLY. */
 /* Spec 0002 Clause 4.1 item 3. Clause 4.2 items 2, 4, 5. Clause 3.21 Step. */
-/* HostTerm IR. HostKernel EnvState / stepFn / Step. Not a template stamp. */
+/* Clause 3.4-3.6. Clause 4.1 items 1-3. QuantElab 0/1/omega. */
+/* HostTerm IR. HostKernel EnvState / stepFn remaining fuel / Step. Not a template stamp. */
 #ifndef SLAKE_FREESTANDING_H
 #define SLAKE_FREESTANDING_H
 
@@ -196,6 +197,7 @@ struct slake_HostKernel_Config {
   struct slake_HostKernel_EnvState st;
   const struct slake_HostTerm_Cmd *rest;
   int fault;
+  unsigned fuel;
 };
 
 unsigned slake_HostKernel_kernelFuel(void);
@@ -203,11 +205,86 @@ int slake_HostTerm_nameOk(const char *name);
 int slake_HostTerm_hostTypeOk(const struct slake_HostTerm_HostType *ty);
 int slake_HostTerm_patOk(const struct slake_HostTerm_Pat *p);
 int slake_HostTerm_termOkN(unsigned fuel, const struct slake_HostTerm_Term *t);
+int slake_HostTerm_hostTypeEq(const struct slake_HostTerm_HostType *a, const struct slake_HostTerm_HostType *b);
+int slake_HostKernel_inferTermN(unsigned fuel, const struct slake_HostKernel_EnvEntry *env, const struct slake_HostKernel_DefEntry *defs, const struct slake_HostKernel_StructEntry *ss, const struct slake_HostTerm_HostType *expected, const struct slake_HostTerm_Term *t, const struct slake_HostTerm_HostType **out);
+int slake_HostKernel_checkTermN(unsigned fuel, const struct slake_HostKernel_EnvEntry *env, const struct slake_HostKernel_DefEntry *defs, const struct slake_HostKernel_StructEntry *ss, const struct slake_HostTerm_HostType *ty, const struct slake_HostTerm_Term *t);
 int slake_HostKernel_evalInStep(const struct slake_HostKernel_DefEntry *defs, const struct slake_HostTerm_Cmd *c);
 int slake_HostKernel_checkCmdN(unsigned fuel, struct slake_HostKernel_EnvState st, const struct slake_HostTerm_Cmd *c, struct slake_HostKernel_EnvState *out);
 struct slake_HostKernel_Config slake_HostKernel_stepFn(struct slake_HostKernel_Config before);
+struct slake_HostKernel_Config slake_HostKernel_execGo(unsigned remaining, struct slake_HostKernel_EnvState st, const struct slake_HostTerm_Cmd *cmds);
 int slake_HostKernel_Step(struct slake_HostKernel_Config before, struct slake_HostKernel_Config after);
 int slake_HostKernel_isFault(struct slake_HostKernel_Config c);
+
+/* QTT 0/1/omega on term values. Spec 0002 Clause 3.4-3.6. */
+/* SLAKE_QTT_ELAB_EMIT_V1 */
+/* Clause 4.1 items 1-3. Allocate/free lowering, not a comment. */
+enum slake_qtt {
+  SLAKE_QTT_0 = 0,
+  SLAKE_QTT_1 = 1,
+  SLAKE_QTT_OMEGA = 2
+};
+
+enum slake_qtt_term_tag {
+  SLAKE_QTT_UNIT = 0,
+  SLAKE_QTT_OCC = 1,
+  SLAKE_QTT_TYPEFORM = 2,
+  SLAKE_QTT_PAIR = 3,
+  SLAKE_QTT_LAM = 4,
+  SLAKE_QTT_APP = 5,
+  SLAKE_QTT_MATCHRT = 6
+};
+
+enum slake_qtt_use {
+  SLAKE_QTT_USE_ERASED = 0,
+  SLAKE_QTT_USE_RUNTIME = 1
+};
+
+enum slake_qtt_kind {
+  SLAKE_QTT_KIND_BITS = 0,
+  SLAKE_QTT_KIND_OWNER = 1
+};
+
+enum slake_qtt_heap_tag {
+  SLAKE_QTT_HEAP_CELL = 0,
+  SLAKE_QTT_HEAP_PAIR = 1,
+  SLAKE_QTT_HEAP_LAM = 2,
+  SLAKE_QTT_HEAP_APP = 3
+};
+
+struct slake_qtt_term {
+  int tag;
+  int use;
+  const char *name;
+  int bound;
+  const struct slake_qtt_term *a;
+  const struct slake_qtt_term *b;
+};
+
+struct slake_qtt_heap_owner {
+  int tag;
+  int grade;
+  int kind;
+  const char *name;
+  const struct slake_qtt_heap_owner *a;
+  const struct slake_qtt_heap_owner *b;
+};
+
+int slake_qtt_is_valid(int grade);
+int slake_qtt_add(int a, int b);
+int slake_qtt_mul(int a, int b);
+int slake_qtt_le(int a, int b);
+int slake_qtt_judge_binder(int bound, int used, int runtime);
+unsigned char *slake_qtt_alloc(int grade, unsigned n);
+int slake_qtt_free(int grade, unsigned char **cell);
+int slake_qtt_copy(int grade, unsigned char *src, unsigned char **dst, unsigned n);
+int slake_qtt_check_grade(const struct slake_qtt_term *t);
+int slake_qtt_host_verdict(int case_id);
+int slake_qtt_check_case(int case_id);
+int slake_qtt_walk_heap_owner(const struct slake_qtt_heap_owner *t);
+int slake_qtt_elab_alloc(int grade, int kind);
+int slake_qtt_elab_unrestricted(const struct slake_qtt_term *t);
+int slake_qtt_elab_value(const struct slake_qtt_term *t);
+int slake_qtt_elab_case(int case_id);
 
 #ifdef __cplusplus
 }

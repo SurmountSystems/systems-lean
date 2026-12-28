@@ -153,6 +153,13 @@
         root = novelSource;
       };
 
+      # Mathlib harness gate. Fail closed while slakeOwnsPackageTypecheck
+      # is false. Does not walk mathlib. Occupancy 49. Spec 0002 Clause 6.3.
+      mathlibHarness = import ./nix/mathlib-harness {
+        inherit lib;
+        root = novelSource;
+      };
+
       # Leftover mill/bench/llvm/host just/*.just aliases are retired.
       # just/dual-side.just stays typecheck plus elaborate. Humans invoke
       # just check-remote-one <check>. Mill 69 bodies live as flake packages.
@@ -514,6 +521,15 @@
       mkLeftoverJustRetiredCheck =
         pkgs: mkThrowCheck "leftover-just-retired" leftoverJustRetired pkgs;
 
+      # Fail closed, not skip-green. Do not use mkThrowCheck (mill dest
+      # drop could green this gate). Occupancy 49. Spec 0002 Clause 6.3.
+      mkMathlibHarnessCheck =
+        pkgs:
+        if mathlibHarness.ok then
+          pkgs.writeText "mathlib-harness-ok" mathlibHarness.summary
+        else
+          throw mathlibHarness.summary;
+
       # Living Idris 2 0.8.0 --check of eight duals. Not a comment. Not skip-GREEN.
       # Spec 0002 Clause 4.3 item 3 (Idris 2 is one novel language).
       mkIdrisElaborateCheck =
@@ -653,6 +669,55 @@
           '';
         };
 
+      # Lean-rules dest C and gcc/clang/LLVM/cc/ccomp. Decompile both
+      # sides. Label deltas. Byte identity is not claimed.
+      # Occupancy stays 49. Does not mill. Not mill 70.
+      mkDeltaReconciliationCheck =
+        pkgs:
+        import ./nix/delta-reconciliation {
+          inherit pkgs;
+          src = novelSource;
+        };
+
+      # Living lake build of named Systems Lean modules on Nix Lean 4.37.1.
+      # Keep-going-safe: a derivation, not throw at eval. Not mill 70.
+      # Does not rebuild lean4 if that drv is already in the store.
+      # Does not fold the 2779-name package walk.
+      # Spec 0002 Clause 6.3. Occupancy 49.
+      mkSystemsLeanLakeClusterCheck =
+        pkgs: name: modules:
+        let
+          lean4371 = import ./nix/lean-4.37.1.nix { inherit pkgs; };
+          moduleArgs = builtins.concatStringsSep " " modules;
+        in
+        pkgs.stdenv.mkDerivation {
+          inherit name;
+          src = novelSource;
+          nativeBuildInputs = [
+            lean4371
+            pkgs.git
+          ];
+          dontConfigure = true;
+          dontFixup = true;
+          buildPhase = ''
+            runHook preBuild
+            export LEAN_SYSROOT=${lean4371}
+            export LEAN_NUM_THREADS=''${NIX_BUILD_CORES:-1}
+            mkdir -p work
+            cp -r src/systems/. work/
+            cd work
+            rm -f lean-toolchain
+            lake build ${moduleArgs}
+            runHook postBuild
+          '';
+          installPhase = ''
+            runHook preInstall
+            mkdir -p "$out"
+            echo "${name}: lake build of ${moduleArgs}" > "$out/ok"
+            runHook postInstall
+          '';
+        };
+
       mkProgressReport =
         pkgs:
         pkgs.writeText "PROGRESS.md" progressAt.report;
@@ -686,6 +751,7 @@
         lakeRetireInventory = import ./nix/lake-retire-inventory.nix;
         multSubsetFreestandingDeepen = import ./nix/mult-subset-freestanding-deepen.nix;
         hostResidualShrink = import ./nix/host-residual-shrink.nix;
+        mathlibHarness = import ./nix/mathlib-harness;
         inherit slakeTypecheckClosed leftoverJustRetired;
       };
 
@@ -730,6 +796,37 @@
           idris-elaborate = mkIdrisElaborateCheck pkgs;
           lean-elaborate = mkLeanElaborateCheck pkgs;
           systems-cc-probe = mkSystemsCcProbeCheck pkgs;
+          # Keep living delta-reconciliation. Byte identity not claimed.
+          delta-reconciliation = mkDeltaReconciliationCheck pkgs;
+          # Named Systems Lean lake-build clusters. Real lake build of those
+          # module names on Lean 4.37.1. Keep-going-safe: derivations, not
+          # throw at eval. Does not fold the 2779-name package walk.
+          # Spec 0002 Clause 6.3. Occupancy 49. Not mill 70.
+          phase0-simd-target-features = mkSystemsLeanLakeClusterCheck pkgs "phase0-simd-target-features" [
+            "SystemsLean.Phase0.Core"
+            "SystemsLean.SimdTargetFeatures"
+            "SystemsLean.SimdTargetFeaturesTheorems"
+          ];
+          quant-elab-freestanding-emit = mkSystemsLeanLakeClusterCheck pkgs "quant-elab-freestanding-emit" [
+            "SystemsLean.QuantElab"
+            "SystemsLean.FreestandingEmit"
+          ];
+          typer-sound-panic-free-aot = mkSystemsLeanLakeClusterCheck pkgs "typer-sound-panic-free-aot" [
+            "SystemsLean.Typer"
+            "SystemsLean.TyperFragment"
+            "SystemsLean.TyperSoundStep"
+            "SystemsLean.TyperSoundStepFuel"
+            "SystemsLean.PanicFreeAOT"
+            "SystemsLean.PanicFreeAotStep"
+            "SystemsLean.PanicFreeAotStepKinds"
+          ];
+          llvm-instr-fast-safe-c = mkSystemsLeanLakeClusterCheck pkgs "llvm-instr-fast-safe-c" [
+            "SystemsLean.LlvmInstr"
+            "SystemsLean.LlvmMem"
+            "SystemsLean.LlvmMultSsa"
+            "SystemsLean.FastSafeCMetric"
+            "SystemsLean.FastSafeC"
+          ];
         }
       );
 
@@ -767,6 +864,13 @@
               inherit pkgs;
               emitWriter = millPkgs."slake-emit-freestanding-c";
             };
+            # Fail closed while slakeOwnsPackageTypecheck is false. Does not
+            # walk mathlib. Occupancy 49. Spec 0002 Clause 6.3.
+            # Not a flake check: throw at eval would poison keep-going.
+            # Humans invoke nix build .#mathlib-harness (expect throw).
+            mathlib-harness = mkMathlibHarnessCheck pkgs;
+            # Lean-rules dest C vs gcc/clang/cc/ccomp. Byte identity not claimed.
+            delta-reconciliation = mkDeltaReconciliationCheck pkgs;
           }
           // millPkgs
         )

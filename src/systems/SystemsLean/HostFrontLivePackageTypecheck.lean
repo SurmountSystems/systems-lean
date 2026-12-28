@@ -7,7 +7,7 @@
   This wrap parses PackageTypecheck.lean only.
   liveRel lives in HostFrontLivePackageTypecheckSource. Do not redefine it.
   The bare name is PackageTypecheck.lean.
-  Imports, namespace, and end stay. IO and compound defs skip-fold.
+  Six imports, namespace, and end stay. IO and compound defs skip-fold.
   Do not call runPackageTypecheckIOSafe. Do not elaborate the package walk.
   kernelCheck calls HostKernel.kernelCheck. A constant true is wrong.
   Kept commands stay under HostKernel.kernelFuel (64).
@@ -177,6 +177,16 @@ def cmdAddsPackageTypecheck (c : Cmd) : List String :=
   | Cmd.inductive_ _ ctors _ => ctors.map (fun d => d.name.raw)
   | Cmd.def_ x _ _ => [x.raw]
   | Cmd.defBind x _ _ _ => [x.raw]
+  | Cmd.structure_ x _ _ => [x.raw]
+  | Cmd.instance_ x _ _ => [x.raw]
+  | Cmd.syntax_ x _ => [x.raw]
+  | Cmd.macro_rules_ x _ => [x.raw]
+  | Cmd.class_ x fields _ => x.raw :: fields.map (fun f => f.name.raw)
+  | Cmd.abbrev_ x _ => [x.raw]
+  | Cmd.axiom_ x _ => [x.raw]
+  | Cmd.example_ _ _ => []
+  | Cmd.mutual_ cmds => cmds.flatMap cmdAddsPackageTypecheck
+  | Cmd.universe_ xs => xs.map (fun x => x.raw)
   | _ => []
 
 /-- Tokenizer drops `++`, so string concat is an untyped app.
@@ -235,6 +245,28 @@ def cmdBodyKnownPackageTypecheck (kn : List String) : Cmd -> Bool
         && termKnownN liveHostTermParseFuel kn body
         && termNoBadProjN livePackageTypecheckParseFuel body
         && termNoAppN livePackageTypecheckParseFuel body
+  | Cmd.instance_ _ ty body =>
+      !typeHasUInt32OrIo ty
+        && (match body with
+            | none => true
+            | some tm =>
+              termIsKernelAtom tm
+                && termKnownN liveHostTermParseFuel kn tm
+                && termNoBadProjN livePackageTypecheckParseFuel tm
+                && termNoAppN livePackageTypecheckParseFuel tm)
+  | Cmd.syntax_ _ ty => !typeHasUInt32OrIo ty
+  | Cmd.macro_rules_ _ ty => !typeHasUInt32OrIo ty
+  | Cmd.class_ _ fields _ =>
+      !(fields.any fun f => typeHasUInt32OrIo f.ty)
+  | Cmd.abbrev_ _ ty => !typeHasUInt32OrIo ty
+  | Cmd.axiom_ _ ty => !typeHasUInt32OrIo ty
+  | Cmd.example_ ty body =>
+      !typeHasUInt32OrIo ty
+        && termIsKernelAtom body
+        && termKnownN liveHostTermParseFuel kn body
+        && termNoBadProjN livePackageTypecheckParseFuel body
+        && termNoAppN livePackageTypecheckParseFuel body
+  | Cmd.universe_ _ => true
   | _ => true
 
 /-- Typed assign `def` whose body is one atom (lit / const). Do not use
@@ -397,15 +429,23 @@ def liveParseHasNoCheckCmd : Bool :=
       | Cmd.check _ _ => true
       | _ => false)
 
-/-- Import Lean, namespace, end. IO main and compound defs are not kept. -/
+/-- Six imports (Lean, HostKernel, HostTerm, MultFront, SlakeCheckSource,
+    WalkRoot), namespace, end. IO main and compound defs are not kept. -/
 def liveParseShapeOk : Bool :=
   match livePackageTypecheckParsed? with
   | some m =>
     match m.commands with
-    | [Cmd.importModule a, Cmd.namespace b, Cmd.endNamespace c] =>
+    | [Cmd.importModule a, Cmd.importModule b, Cmd.importModule c,
+       Cmd.importModule d, Cmd.importModule e, Cmd.importModule f,
+       Cmd.namespace g, Cmd.endNamespace h] =>
       a.raw == "Lean"
-        && b.raw == "SystemsLean.PackageTypecheck"
-        && c.raw == "SystemsLean.PackageTypecheck"
+        && b.raw == "SystemsLean.HostKernel"
+        && c.raw == "SystemsLean.HostTerm"
+        && d.raw == "SystemsLean.MultFront"
+        && e.raw == "SystemsLean.SlakeCheckSource"
+        && f.raw == "SystemsLean.WalkRoot"
+        && g.raw == "SystemsLean.PackageTypecheck"
+        && h.raw == "SystemsLean.PackageTypecheck"
     | _ => false
   | none => false
 
@@ -422,15 +462,32 @@ def liveParseHasCoreDefs : Bool :=
   | some _ =>
     let toks := tokenizeHostTerm (stripCommentsOr livePackageTypecheckSource)
     toksHaveDefNamed livePackageTypecheckSkipFuel toks "isOccupancyLiving"
+      && toksHaveDefNamed livePackageTypecheckSkipFuel toks "slakeCheckWalkLayer"
       && toksHaveDefNamed livePackageTypecheckSkipFuel toks "main"
 
-/-- Exact `import` tokens after the comment strip. One real import. -/
+/-- Exact `import` tokens after the comment strip. Six real imports. -/
 def liveImportTokCountOk : Bool :=
   let toks := tokenizeHostTerm (stripCommentsOr livePackageTypecheckSource)
-  countExactN (toks.length + 1) toks "import" 0 == 1
+  countExactN (toks.length + 1) toks "import" 0 == 6
 
 /-- Import needle. Trailing newline. -/
 def needleImport : String := "import Lean\n"
+
+/-- HostKernel import needle. Trailing newline. -/
+def needleImportHostKernel : String := "import SystemsLean.HostKernel\n"
+
+/-- HostTerm import needle. Trailing newline. -/
+def needleImportHostTerm : String := "import SystemsLean.HostTerm\n"
+
+/-- MultFront import needle. Trailing newline. -/
+def needleImportMultFront : String := "import SystemsLean.MultFront\n"
+
+/-- SlakeCheckSource import needle. Trailing newline. -/
+def needleImportSlakeCheckSource : String :=
+  "import SystemsLean.SlakeCheckSource\n"
+
+/-- WalkRoot import needle. Trailing newline. -/
+def needleImportWalkRoot : String := "import SystemsLean.WalkRoot\n"
 
 /-- Namespace needle. Trailing newline. -/
 def needleNamespace : String := "namespace SystemsLean.PackageTypecheck\n"
@@ -448,15 +505,25 @@ def needleDefMain : String := "def main (args : List String) : IO UInt32 :=\n"
 /-- Module cite needle. Trailing newline. -/
 def needleModuleCite : String := "  Module: SystemsLean.PackageTypecheck\n"
 
+/-- Walk-layer def needle. Trailing newline. -/
+def needleSlakeCheckWalkLayer : String :=
+  "def slakeCheckWalkLayer (src : String) : Option String :=\n"
+
 /-- Each needle occurs in the pinned live source. splitOn, not a prefix check. -/
 def liveNeedlesOk : Bool :=
   let src := livePackageTypecheckSource
   (src.splitOn needleImport).length > 1
+    && (src.splitOn needleImportHostKernel).length > 1
+    && (src.splitOn needleImportHostTerm).length > 1
+    && (src.splitOn needleImportMultFront).length > 1
+    && (src.splitOn needleImportSlakeCheckSource).length > 1
+    && (src.splitOn needleImportWalkRoot).length > 1
     && (src.splitOn needleNamespace).length > 1
     && (src.splitOn needleOccupancy).length > 1
     && (src.splitOn needleOpaque).length > 1
     && (src.splitOn needleDefMain).length > 1
     && (src.splitOn needleModuleCite).length > 1
+    && (src.splitOn needleSlakeCheckWalkLayer).length > 1
 
 /-- Empty source rejects. -/
 def liveParseRejectsEmpty : Bool :=
@@ -504,6 +571,15 @@ def cmdTag (c : Cmd) : String :=
   | Cmd.inductive_ x _ _ => "inductive " ++ x.raw
   | Cmd.structure_ x _ _ => "structure " ++ x.raw
   | Cmd.check _ _ => "check"
+  | Cmd.instance_ x _ _ => "instance " ++ x.raw
+  | Cmd.syntax_ x _ => "syntax " ++ x.raw
+  | Cmd.macro_rules_ x _ => "macro_rules " ++ x.raw
+  | Cmd.class_ x _ _ => "class " ++ x.raw
+  | Cmd.abbrev_ x _ => "abbrev " ++ x.raw
+  | Cmd.axiom_ x _ => "axiom " ++ x.raw
+  | Cmd.example_ _ _ => "example"
+  | Cmd.mutual_ _ => "mutual"
+  | Cmd.universe_ _ => "universe"
 
 /-- Tail join of command tags. -/
 def cmdsBriefN : Nat -> List Cmd -> String -> String

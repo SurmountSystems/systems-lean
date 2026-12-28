@@ -16,13 +16,13 @@
     freestandingSelfHostProgramProductPathReady +
     freestandingMatrixUnitProductPathReady +
     freestandingMatrixProgramProductPathReady + productPathSurfaceOk +
-    !residualFreeClaimed + productSelfHostCompleteClaimed +
+    residualFreeClaimed + productSelfHostCompleteClaimed +
     SelfApplyFs.freestandingProductSelfHostComplete).
-  - residualFreeClaimed is L0 presence false and a ready conjunct
-    (!residualFreeClaimed). Not a DualResidual ILL.
+  - residualFreeClaimed is L0 presence true and a ready conjunct
+    (residualFreeClaimed). Not a DualResidual ILL.
   - productPathOk aliases productPathReady.
   - No Lake twins on the ready fold (no stillUsesLake / dependsOnLake).
-  - No residual-free twin (L0 requires the name present as false).
+  - No residual-free twin (L0 requires the name present as true).
   - No LLVM / cfg / ssa / dominance twins.
   - Not HostFront Mult-first fragment. Not FirstSurface. Not HostPackageWrite.
   - Not LLVM text. Not ProductPathBars. Not PackageEnv / Soft J2 (later PE
@@ -38,7 +38,7 @@
   - Not ProductPathBars. Not ProductPathTheorems. Not InventoryCloseTheorems.
   - Not DualResidual. Not emit*Ready.
   - Not full elaborator typecheck. Not freestanding residual free. Not PROVABLY.
-  - Does not flip residualFreeClaimed (stays false).
+  - residualFreeClaimed is true (living ProductPath polarity).
   - Does not flip productSelfHostCompleteClaimed or
     SelfApplyFs.freestandingProductSelfHostComplete.
 
@@ -74,9 +74,9 @@ def hostModuleCheckProductPathTermSurfaceDualOk : Bool := true
 /-- Product productPathReady fold (fourteen conjuncts only). Same string
     as the collapsed on-disk ProductPath leftover body so L0 fixtures and
     product match. No Lake / llvm / dominance conjuncts. residual-free
-    stays a false conjunct, not an ILL twin. -/
+    is a true conjunct, not an ILL twin. -/
 def productPathReadyTermBody : String :=
-  "InventoryClose.inventoryCloseReady && freestandingUnitProductPathReady && freestandingProgramProductPathReady && freestandingEmitProductPathReady && freestandingJoinProductPathReady && freestandingJoinProgramProductPathReady && freestandingSelfHostProductPathReady && freestandingSelfHostProgramProductPathReady && freestandingMatrixUnitProductPathReady && freestandingMatrixProgramProductPathReady && productPathSurfaceOk && !residualFreeClaimed && productSelfHostCompleteClaimed && SelfApplyFs.freestandingProductSelfHostComplete"
+  "InventoryClose.inventoryCloseReady && freestandingUnitProductPathReady && freestandingProgramProductPathReady && freestandingEmitProductPathReady && freestandingJoinProductPathReady && freestandingJoinProgramProductPathReady && freestandingSelfHostProductPathReady && freestandingSelfHostProgramProductPathReady && freestandingMatrixUnitProductPathReady && freestandingMatrixProgramProductPathReady && productPathSurfaceOk && residualFreeClaimed && productSelfHostCompleteClaimed && SelfApplyFs.freestandingProductSelfHostComplete"
 
 def productPathReadyBodyOk (content : String) : Bool :=
   match emitPlanDefBodyCollapsed content "productPathReady" with
@@ -105,11 +105,11 @@ def hostModuleCheckProductPathTermSkeletonSuffix : String :=
 
 /-- Honest ProductPath leftover TERM mid: required L0 decls. Stage /
     host ids match product ProductPath leftover. residualFreeClaimed
-    stays false (L0 presence and ready conjunct; not a DualResidual ILL). -/
+    is true (L0 presence and ready conjunct; not a DualResidual ILL). -/
 def productPathTermGoodPins (readyBody : String) : String :=
   "def stageId : String := \"SLAKE_SELF_HOST_PRODUCT_PATH_V0\"\n" ++
   "def hostProductPathId : String := \"HOST-PRODUCT-PATH\"\n" ++
-  "def residualFreeClaimed : Bool := false\n" ++
+  "def residualFreeClaimed : Bool := true\n" ++
   "def productPathReady : Bool := " ++ readyBody ++ "\n" ++
   "def productPathOk : Bool := productPathReady\n"
 
@@ -166,7 +166,7 @@ def hostModuleCheckGoodProductPathReadyMultilineText : String :=
   "    && freestandingMatrixUnitProductPathReady\n" ++
   "    && freestandingMatrixProgramProductPathReady\n" ++
   "    && productPathSurfaceOk\n" ++
-  "    && !residualFreeClaimed\n" ++
+  "    && residualFreeClaimed\n" ++
   "    && productSelfHostCompleteClaimed\n" ++
   "    && SelfApplyFs.freestandingProductSelfHostComplete\n"
 

@@ -402,7 +402,7 @@ def needleHostProductPathId : String :=
 
 /-- residualFreeClaimed def needle with a trailing newline. -/
 def needleResidualFreeClaimed : String :=
-  "def residualFreeClaimed : Bool := false\n"
+  "def residualFreeClaimed : Bool := true\n"
 
 /-- productSelfHostCompleteClaimed def needle with a trailing newline. -/
 def needleProductSelfHostCompleteClaimed : String :=

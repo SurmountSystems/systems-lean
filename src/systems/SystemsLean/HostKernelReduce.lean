@@ -341,6 +341,15 @@ def evalInStep (defs : DefEnv) : Cmd -> Bool
   | Cmd.openNs _ => true
   | Cmd.inductive_ _ _ _ => true
   | Cmd.structure_ _ _ _ => true
+  | Cmd.instance_ _ _ _ => true
+  | Cmd.syntax_ _ _ => true
+  | Cmd.macro_rules_ _ _ => true
+  | Cmd.class_ _ _ _ => true
+  | Cmd.abbrev_ _ _ => true
+  | Cmd.axiom_ _ _ => true
+  | Cmd.example_ _ _ => true
+  | Cmd.mutual_ _ => true
+  | Cmd.universe_ _ => true
 
 theorem evalInStep_true (defs : DefEnv) (c : Cmd) :
     evalInStep defs c = true := by

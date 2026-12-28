@@ -4,11 +4,14 @@
   emitAtRoot writes src/systems/emit/slake_freestanding.{h,c} from SSOT +
   Lean fragments (Body + Banner + Mult..Apply). emitFromLean reads closed
   Nat/Bool/String defs from --from-lean, reads HostKernel.lean + HostTerm.lean
-  as source only (no Lean import; mill extras stay), and writes residual-free
-  dest C with HostTerm IR plus HostKernel EnvState / stepFn / Step. BOTH
-  product dests (src/systems/emit/slake_freestanding.{h,c} and
-  out/freestanding-c/) get the same bytes. emitFromLean does not copy dest C
-  and does not copy a builder stamp. HostKernel.lean is not edited here.
+  as source only (no Lean import; mill extras stay 34), imports QuantElab,
+  and writes residual-free dest C with HostTerm IR, HostKernel EnvState /
+  stepFn / Step, and QuantElab 0/1/omega allocate/free. BOTH product dests
+  (src/systems/emit/slake_freestanding.{h,c} and out/freestanding-c/) get
+  the same bytes. emitFromLean does not copy dest C and does not copy a
+  builder stamp. HostKernel.lean is not edited here. Occupancy stays 49.
+  Not mill 70. Spec 0002 Clause 3.4-3.6, Clause 4.1 items 1-3, Clause 4.2
+  items 2, 4, 5.
 
   SSOT load helpers + Dual SSOT require helpers live in
   SystemsLean.FreestandingEmitLoad (same namespace). Mult..Apply unit SSOT
@@ -25,8 +28,10 @@
   - Templates embed Banner + Mult..Apply + Body via whole-line placeholders;
     body put_str dialect via SSOT keys after scaffolding embed.
   - emitFromLean reads Lean closed Nat/Bool/String defs and writes C, including
-    HostTerm IR and HostKernel operational Step (HostKernel.lean:821). That
-    path is not a dest stamp and does not copy slake_freestanding.c as input.
+    HostTerm IR and HostKernel operational Step (HostKernel.lean:821), plus
+    QuantElab 0/1/omega allocate/free (QuantElab.renderHeader / renderSource).
+    That path is not a dest stamp and does not copy slake_freestanding.c as
+    input.
   - Stage honesty: product residual free claimed; not PROVABLY; no product GC.
 
   Intentional non-claims:
@@ -43,12 +48,25 @@
   UNIT_SURFACE host surface, FreestandingEmitLoad, FreestandingEmitLoadScaffold,
   SLAKE_FROM_LEAN_C_V0, emitFromLean, --from-lean, residualForbidden,
   writeSameBytesToBothDests, out/freestanding-c, HostTerm, HostKernel, Step,
-  slake_HostKernel_Step, slake_HostKernel_stepFn, EnvState.
+  slake_HostKernel_Step, slake_HostKernel_stepFn, slake_HostKernel_execGo,
+  remaining fuel, dest remaining, not kernelFuel() on every command,
+  slake_HostKernel_inferTermN, slake_HostKernel_checkTermN,
+  slake_HostTerm_hostTypeEq, slake_HostTerm_termOkN,
+  slake_HostKernel_checkCmdN(remaining, EnvState, QuantElab,
+  SLAKE_QTT_ELAB_EMIT_V1, slake_qtt_alloc, slake_qtt_free, SLAKE_QTT_0,
+  SLAKE_QTT_1, SLAKE_QTT_OMEGA, slake_qtt_elab_value,
+  slake_qtt_elab_unrestricted, slake_qtt_elab_case, slake_qtt_elab_alloc,
+  SLAKE_QTT_KIND_BITS, SLAKE_QTT_KIND_OWNER, slake_qtt_term_omega_once,
+  slake_qtt_term_mixed_all, requireQuantElabOmegaDest,
+  slake_qtt_walk_heap_owner, slake_qtt_heap_owner_omega_term,
+  slake_qtt_heap_leaf, hostElabAllocNotCellWrap, destElabAllocDirectCall,
+  Not a CELL wrap.
   Module: SystemsLean.FreestandingEmit
   Lake exe: slake-emit-freestanding-c
   Red/green: just build; just systems-emit-wire; cc probe via check.sh
   Module must stay ASCII.
-  Not freestanding residual free. Not PROVABLY. Not freestanding emit residual free.
+  Not freestanding residual free. Not PROVABLY.
+  Host elaborator is not dest C. This file is the dest-C producer.
 -/
 
 import SystemsLean.FreestandingEmitLoad
@@ -73,6 +91,7 @@ import SystemsLean.EmitApply
 import SystemsLean.EmitApplyScaffold
 import SystemsLean.EmitBody
 import SystemsLean.EmitBodyScaffold
+import SystemsLean.QuantElab
 
 namespace SystemsLean.FreestandingEmit
 
@@ -682,6 +701,142 @@ def requireHostKernelAotDest (src : String) : IO Unit := do
     red "dest C missing slake_HostKernel_EnvState"
     throw (IO.userError s!"{fromLeanStageId}: dest EnvState")
 
+/-- Fail closed unless dest threads remaining fuel into checkCmdN.
+    Header Config carries `unsigned fuel;`. Dest C stepFn uses a remaining
+    local. Dest C does not repeat the Config field. -/
+def requireRemainingFuelDest (src : String) : IO Unit := do
+  unless containsStr src "slake_HostKernel_execGo" do
+    red "dest C missing execGo remaining-fuel walk"
+    throw (IO.userError s!"{fromLeanStageId}: dest execGo")
+  unless !(containsStr src
+      "slake_HostKernel_checkCmdN(slake_HostKernel_kernelFuel()") do
+    red "dest stepFn still uses kernelFuel()"
+    throw (IO.userError s!"{fromLeanStageId}: dest kernelFuel at checkCmdN")
+  if containsStr src "struct slake_HostKernel_Config {" then
+    unless containsStr src "unsigned fuel;" do
+      red "dest header missing remaining fuel field"
+      throw (IO.userError s!"{fromLeanStageId}: dest remaining fuel field")
+  if containsStr src "unsigned remaining;" then
+    unless containsStr src "remaining = before.fuel;" do
+      red "dest stepFn missing remaining = before.fuel"
+      throw (IO.userError s!"{fromLeanStageId}: dest remaining init")
+    unless containsStr src "slake_HostKernel_checkCmdN(remaining," do
+      red "dest stepFn missing remaining-fuel checkCmdN"
+      throw (IO.userError s!"{fromLeanStageId}: dest remaining checkCmdN")
+    unless containsStr src "after.fuel = remaining - 1u;" do
+      red "dest stepFn missing remaining fuel decrement"
+      throw (IO.userError s!"{fromLeanStageId}: dest remaining decrement")
+  unless containsStr src "unsigned fuel;"
+      || containsStr src "unsigned remaining;" do
+    red "dest missing remaining fuel field and remaining local"
+    throw (IO.userError s!"{fromLeanStageId}: dest remaining fuel")
+
+/-- Fail closed unless dest C has QuantElab 0/1/omega allocate/free. -/
+def requireQuantElabDest (src : String) : IO Unit := do
+  unless containsStr src SystemsLean.QuantElab.stageId do
+    red s!"dest C missing {SystemsLean.QuantElab.stageId}"
+    throw (IO.userError s!"{fromLeanStageId}: dest QTT stage")
+  unless containsStr src "SLAKE_QTT_0" do
+    red "dest C missing SLAKE_QTT_0"
+    throw (IO.userError s!"{fromLeanStageId}: dest QTT 0")
+  unless containsStr src "SLAKE_QTT_1" do
+    red "dest C missing SLAKE_QTT_1"
+    throw (IO.userError s!"{fromLeanStageId}: dest QTT 1")
+  unless containsStr src "SLAKE_QTT_OMEGA" do
+    red "dest C missing SLAKE_QTT_OMEGA"
+    throw (IO.userError s!"{fromLeanStageId}: dest QTT omega")
+  unless containsStr src "SLAKE_QTT_KIND_BITS" do
+    red "dest C missing SLAKE_QTT_KIND_BITS"
+    throw (IO.userError s!"{fromLeanStageId}: dest QTT bits")
+  unless containsStr src "SLAKE_QTT_KIND_OWNER" do
+    red "dest C missing SLAKE_QTT_KIND_OWNER"
+    throw (IO.userError s!"{fromLeanStageId}: dest QTT owner")
+  unless containsStr src "slake_qtt_alloc" do
+    red "dest C missing slake_qtt_alloc"
+    throw (IO.userError s!"{fromLeanStageId}: dest qtt alloc")
+  unless containsStr src "slake_qtt_free" do
+    red "dest C missing slake_qtt_free"
+    throw (IO.userError s!"{fromLeanStageId}: dest qtt free")
+  unless containsStr src "slake_qtt_judge_binder" do
+    red "dest C missing slake_qtt_judge_binder"
+    throw (IO.userError s!"{fromLeanStageId}: dest qtt binder")
+  unless containsStr src "slake_qtt_check_grade" do
+    red "dest C missing slake_qtt_check_grade"
+    throw (IO.userError s!"{fromLeanStageId}: dest qtt check")
+  unless containsStr src "slake_qtt_elab_value" do
+    red "dest C missing slake_qtt_elab_value"
+    throw (IO.userError s!"{fromLeanStageId}: dest qtt elab value")
+  unless containsStr src "slake_qtt_elab_unrestricted" do
+    red "dest C missing slake_qtt_elab_unrestricted"
+    throw (IO.userError s!"{fromLeanStageId}: dest qtt elab unrestricted")
+  unless containsStr src "slake_qtt_elab_case" do
+    red "dest C missing slake_qtt_elab_case"
+    throw (IO.userError s!"{fromLeanStageId}: dest qtt elab case")
+  unless containsStr src "slake_qtt_elab_alloc" do
+    red "dest C missing slake_qtt_elab_alloc"
+    throw (IO.userError s!"{fromLeanStageId}: dest qtt elab alloc")
+  unless containsStr src "slake_qtt_walk_heap_owner" do
+    red "dest C missing slake_qtt_walk_heap_owner"
+    throw (IO.userError s!"{fromLeanStageId}: dest qtt heap owner walk")
+
+/-- Fail closed unless dest C has omega / mixed terms beyond occupancy four-case.
+    Header prototypes do not include these static terms. Call on .c only. -/
+def requireQuantElabOmegaDest (src : String) : IO Unit := do
+  unless containsStr src "slake_qtt_term_omega_once" do
+    red "dest C missing slake_qtt_term_omega_once"
+    throw (IO.userError s!"{fromLeanStageId}: dest qtt omega once")
+  unless containsStr src "slake_qtt_term_omega_twice" do
+    red "dest C missing slake_qtt_term_omega_twice"
+    throw (IO.userError s!"{fromLeanStageId}: dest qtt omega twice")
+  unless containsStr src "slake_qtt_term_omega_unused" do
+    red "dest C missing slake_qtt_term_omega_unused"
+    throw (IO.userError s!"{fromLeanStageId}: dest qtt omega unused")
+  unless containsStr src "slake_qtt_term_mixed_all" do
+    red "dest C missing slake_qtt_term_mixed_all"
+    throw (IO.userError s!"{fromLeanStageId}: dest qtt mixed")
+  unless containsStr src "SLAKE_QTT_KIND_OWNER" do
+    red "dest C missing SLAKE_QTT_KIND_OWNER"
+    throw (IO.userError s!"{fromLeanStageId}: dest qtt owner kind")
+  unless containsStr src "slake_qtt_walk_heap_owner" do
+    red "dest C missing slake_qtt_walk_heap_owner"
+    throw (IO.userError s!"{fromLeanStageId}: dest qtt heap owner walk")
+  unless containsStr src "slake_qtt_heap_owner_omega_term" do
+    red "dest C missing slake_qtt_heap_owner_omega_term"
+    throw (IO.userError s!"{fromLeanStageId}: dest qtt owner omega term")
+  unless containsStr src "slake_qtt_heap_leaf" do
+    red "dest C missing slake_qtt_heap_leaf"
+    throw (IO.userError s!"{fromLeanStageId}: dest qtt heap leaf")
+  unless containsStr src "Not a four-case grade table" do
+    red "dest C heap leaf still a four-case table"
+    throw (IO.userError s!"{fromLeanStageId}: dest four-case heap leaf")
+  unless containsStr src
+      "kind == SLAKE_QTT_KIND_OWNER && grade == SLAKE_QTT_OMEGA" do
+    red "dest C missing owner omega leaf predicate"
+    throw (IO.userError s!"{fromLeanStageId}: dest owner omega leaf")
+  if containsStr src
+      "if (grade == SLAKE_QTT_OMEGA && kind == SLAKE_QTT_KIND_BITS)" then
+    red "dest C still has four-case heap leaf"
+    throw (IO.userError s!"{fromLeanStageId}: dest four-case heap leaf")
+  if containsStr src
+      "if (grade == SLAKE_QTT_OMEGA && kind == SLAKE_QTT_KIND_OWNER)" then
+    red "dest C still has four-case heap leaf"
+    throw (IO.userError s!"{fromLeanStageId}: dest four-case heap leaf")
+  unless containsStr src SystemsLean.QuantElab.destElabAllocDirectCall do
+    red "dest C slake_qtt_elab_alloc still wraps a CELL"
+    throw (IO.userError s!"{fromLeanStageId}: dest elab_alloc CELL wrap")
+  unless containsStr src SystemsLean.QuantElab.destElabAllocNotCellWrapMark do
+    red "dest C missing Not a CELL wrap"
+    throw (IO.userError s!"{fromLeanStageId}: dest elab_alloc CELL wrap")
+  if containsStr src "cell.tag = SLAKE_QTT_HEAP_CELL" then
+    red "dest C slake_qtt_elab_alloc still wraps a CELL"
+    throw (IO.userError s!"{fromLeanStageId}: dest elab_alloc CELL wrap")
+  if containsStr src "return slake_qtt_walk_heap_owner(&cell);" then
+    red "dest C slake_qtt_elab_alloc still wraps a CELL"
+    throw (IO.userError s!"{fromLeanStageId}: dest elab_alloc CELL wrap")
+  if containsStr src "struct slake_qtt_heap_owner cell;" then
+    red "dest C slake_qtt_elab_alloc still wraps a CELL"
+    throw (IO.userError s!"{fromLeanStageId}: dest elab_alloc CELL wrap")
+
 /-- HostTerm / HostKernel types in the producer header. No hosted libc. -/
 def renderHostKernelHeader : String :=
   "/* HostTerm IR and HostKernel EnvState / Config / Step. */\n" ++
@@ -835,12 +990,29 @@ def renderHostKernelHeader : String :=
     "  struct slake_HostKernel_EnvState st;\n" ++
     "  const struct slake_HostTerm_Cmd *rest;\n" ++
     "  int fault;\n" ++
+    "  unsigned fuel;\n" ++
     "};\n\n" ++
     "unsigned slake_HostKernel_kernelFuel(void);\n" ++
     "int slake_HostTerm_nameOk(const char *name);\n" ++
     "int slake_HostTerm_hostTypeOk(const struct slake_HostTerm_HostType *ty);\n" ++
     "int slake_HostTerm_patOk(const struct slake_HostTerm_Pat *p);\n" ++
     "int slake_HostTerm_termOkN(unsigned fuel, const struct slake_HostTerm_Term *t);\n" ++
+    "int slake_HostTerm_hostTypeEq(" ++
+      "const struct slake_HostTerm_HostType *a, " ++
+      "const struct slake_HostTerm_HostType *b);\n" ++
+    "int slake_HostKernel_inferTermN(unsigned fuel, " ++
+      "const struct slake_HostKernel_EnvEntry *env, " ++
+      "const struct slake_HostKernel_DefEntry *defs, " ++
+      "const struct slake_HostKernel_StructEntry *ss, " ++
+      "const struct slake_HostTerm_HostType *expected, " ++
+      "const struct slake_HostTerm_Term *t, " ++
+      "const struct slake_HostTerm_HostType **out);\n" ++
+    "int slake_HostKernel_checkTermN(unsigned fuel, " ++
+      "const struct slake_HostKernel_EnvEntry *env, " ++
+      "const struct slake_HostKernel_DefEntry *defs, " ++
+      "const struct slake_HostKernel_StructEntry *ss, " ++
+      "const struct slake_HostTerm_HostType *ty, " ++
+      "const struct slake_HostTerm_Term *t);\n" ++
     "int slake_HostKernel_evalInStep(" ++
       "const struct slake_HostKernel_DefEntry *defs, " ++
       "const struct slake_HostTerm_Cmd *c);\n" ++
@@ -850,17 +1022,25 @@ def renderHostKernelHeader : String :=
       "struct slake_HostKernel_EnvState *out);\n" ++
     "struct slake_HostKernel_Config slake_HostKernel_stepFn(" ++
       "struct slake_HostKernel_Config before);\n" ++
+    "struct slake_HostKernel_Config slake_HostKernel_execGo(" ++
+      "unsigned remaining, struct slake_HostKernel_EnvState st, " ++
+      "const struct slake_HostTerm_Cmd *cmds);\n" ++
     "int slake_HostKernel_Step(struct slake_HostKernel_Config before, " ++
       "struct slake_HostKernel_Config after);\n" ++
     "int slake_HostKernel_isFault(struct slake_HostKernel_Config c);\n"
 
 /-- Residual-free HostTerm well-formedness plus HostKernel operational Step.
-    checkCmdN is the typer decision on one command. evalInStep is always 1
-    (HostKernelReduce.evalInStep_true). Step is after = stepFn(before).
+    checkCmdN is the typer decision on one command. CHECK/DEF/DEFBIND call
+    checkTermN (inferTermN then hostTypeEq). termOkN stays well-formedness.
+    Import typechecks at fuel 0 (Lean checkCmdN). Other commands fail at
+    fuel 0. evalInStep is always 1 (HostKernelReduce.evalInStep_true).
+    Step is after = stepFn(before). Dest stepFn threads remaining fuel into
+    checkCmdN. It does not call kernelFuel() on every command.
     Cite HostKernel.lean:821. No hosted libc. -/
 def renderHostKernelSource (cellAlloc : String) : String :=
   "/* HostTerm IR well-formedness and HostKernel operational Step. */\n" ++
-    "/* Spec 0002 Clause 3.21 Step. EnvState already migrated. */\n\n" ++
+    "/* Spec 0002 Clause 3.21 Step. EnvState already migrated. */\n" ++
+    "/* Remaining fuel. Dest stepFn uses remaining, not kernelFuel() on every command. */\n\n" ++
     "static int slake_host_streq(const char *a, const char *b)\n" ++
     "{\n" ++
     "  unsigned i;\n" ++
@@ -1110,6 +1290,15 @@ def renderHostKernelSource (cellAlloc : String) : String :=
     "static const struct slake_HostTerm_HostType slake_HostTerm_type_mult = {\n" ++
     "  SLAKE_HOSTTERM_HOSTTYPE_MULT, 0, 0, 0, 0\n" ++
     "};\n\n" ++
+    "static const struct slake_HostTerm_HostType slake_HostTerm_type_nat = {\n" ++
+    "  SLAKE_HOSTTERM_HOSTTYPE_NAT, 0, 0, 0, 0\n" ++
+    "};\n\n" ++
+    "static const struct slake_HostTerm_HostType slake_HostTerm_type_string = {\n" ++
+    "  SLAKE_HOSTTERM_HOSTTYPE_STRING, 0, 0, 0, 0\n" ++
+    "};\n\n" ++
+    "static const struct slake_HostTerm_HostType slake_HostTerm_type_bool = {\n" ++
+    "  SLAKE_HOSTTERM_HOSTTYPE_BOOL, 0, 0, 0, 0\n" ++
+    "};\n\n" ++
     "static struct slake_HostKernel_EnvEntry *slake_HostKernel_addCtors(" ++
       "const struct slake_HostKernel_EnvEntry *env, " ++
       "const struct slake_HostTerm_HostType *ty, " ++
@@ -1162,12 +1351,519 @@ def renderHostKernelSource (cellAlloc : String) : String :=
     "  }\n" ++
     "  return head;\n" ++
     "}\n\n" ++
+    "int slake_HostTerm_hostTypeEq(" ++
+      "const struct slake_HostTerm_HostType *a, " ++
+      "const struct slake_HostTerm_HostType *b)\n" ++
+    "{\n" ++
+    "  if (a == 0 || b == 0) {\n" ++
+    "    return a == b;\n" ++
+    "  }\n" ++
+    "  if (a->tag != b->tag) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  if (a->tag == SLAKE_HOSTTERM_HOSTTYPE_MULT) {\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (a->tag == SLAKE_HOSTTERM_HOSTTYPE_NAT) {\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (a->tag == SLAKE_HOSTTERM_HOSTTYPE_STRING) {\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (a->tag == SLAKE_HOSTTERM_HOSTTYPE_BOOL) {\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (a->tag == SLAKE_HOSTTERM_HOSTTYPE_OPTION) {\n" ++
+    "    return slake_HostTerm_hostTypeEq(a->elem, b->elem);\n" ++
+    "  }\n" ++
+    "  if (a->tag == SLAKE_HOSTTERM_HOSTTYPE_NAMED) {\n" ++
+    "    return slake_host_streq(a->named, b->named);\n" ++
+    "  }\n" ++
+    "  if (a->tag == SLAKE_HOSTTERM_HOSTTYPE_ARROW) {\n" ++
+    "    if (slake_HostTerm_hostTypeEq(a->dom, b->dom) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    return slake_HostTerm_hostTypeEq(a->cod, b->cod);\n" ++
+    "  }\n" ++
+    "  return 0;\n" ++
+    "}\n\n" ++
+    "static int slake_HostKernel_lookupEnv(" ++
+      "const struct slake_HostKernel_EnvEntry *env, " ++
+      "const char *name, const struct slake_HostTerm_HostType **out)\n" ++
+    "{\n" ++
+    "  const struct slake_HostKernel_EnvEntry *e;\n" ++
+    "  if (name == 0 || out == 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  e = env;\n" ++
+    "  while (e != 0) {\n" ++
+    "    if (slake_host_streq(e->name, name)) {\n" ++
+    "      *out = e->ty;\n" ++
+    "      return 1;\n" ++
+    "    }\n" ++
+    "    e = e->next;\n" ++
+    "  }\n" ++
+    "  return 0;\n" ++
+    "}\n\n" ++
+    "static int slake_HostKernel_lookupStruct(" ++
+      "const struct slake_HostKernel_StructEntry *ss, " ++
+      "const char *tyName, const char *field, " ++
+      "const struct slake_HostTerm_HostType **out)\n" ++
+    "{\n" ++
+    "  const struct slake_HostKernel_StructEntry *s;\n" ++
+    "  const struct slake_HostKernel_StructField *f;\n" ++
+    "  if (tyName == 0 || field == 0 || out == 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  s = ss;\n" ++
+    "  while (s != 0) {\n" ++
+    "    if (slake_host_streq(s->name, tyName)) {\n" ++
+    "      f = s->fields;\n" ++
+    "      while (f != 0) {\n" ++
+    "        if (slake_host_streq(f->name, field)) {\n" ++
+    "          *out = f->ty;\n" ++
+    "          return 1;\n" ++
+    "        }\n" ++
+    "        f = f->next;\n" ++
+    "      }\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    s = s->next;\n" ++
+    "  }\n" ++
+    "  return 0;\n" ++
+    "}\n\n" ++
+    "static const struct slake_HostKernel_StructEntry *" ++
+      "slake_HostKernel_lookupStructDecl(" ++
+      "const struct slake_HostKernel_StructEntry *ss, const char *tyName)\n" ++
+    "{\n" ++
+    "  const struct slake_HostKernel_StructEntry *s;\n" ++
+    "  if (tyName == 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  s = ss;\n" ++
+    "  while (s != 0) {\n" ++
+    "    if (slake_host_streq(s->name, tyName)) {\n" ++
+    "      return s;\n" ++
+    "    }\n" ++
+    "    s = s->next;\n" ++
+    "  }\n" ++
+    "  return 0;\n" ++
+    "}\n\n" ++
+    "static int slake_HostKernel_lookupField(" ++
+      "const struct slake_HostKernel_StructField *fs, " ++
+      "const char *name, const struct slake_HostTerm_HostType **out)\n" ++
+    "{\n" ++
+    "  const struct slake_HostKernel_StructField *f;\n" ++
+    "  if (name == 0 || out == 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  f = fs;\n" ++
+    "  while (f != 0) {\n" ++
+    "    if (slake_host_streq(f->name, name)) {\n" ++
+    "      *out = f->ty;\n" ++
+    "      return 1;\n" ++
+    "    }\n" ++
+    "    f = f->next;\n" ++
+    "  }\n" ++
+    "  return 0;\n" ++
+    "}\n\n" ++
+    "static unsigned slake_HostKernel_countTermFields(" ++
+      "const struct slake_HostTerm_Field *fs)\n" ++
+    "{\n" ++
+    "  unsigned n;\n" ++
+    "  n = 0;\n" ++
+    "  while (fs != 0) {\n" ++
+    "    n = n + 1u;\n" ++
+    "    fs = fs->next;\n" ++
+    "  }\n" ++
+    "  return n;\n" ++
+    "}\n\n" ++
+    "static unsigned slake_HostKernel_countStructFields(" ++
+      "const struct slake_HostKernel_StructField *fs)\n" ++
+    "{\n" ++
+    "  unsigned n;\n" ++
+    "  n = 0;\n" ++
+    "  while (fs != 0) {\n" ++
+    "    n = n + 1u;\n" ++
+    "    fs = fs->next;\n" ++
+    "  }\n" ++
+    "  return n;\n" ++
+    "}\n\n" ++
+    "static const struct slake_HostTerm_HostType *slake_HostKernel_mkOption(" ++
+      "const struct slake_HostTerm_HostType *elem)\n" ++
+    "{\n" ++
+    "  unsigned char *raw;\n" ++
+    "  struct slake_HostTerm_HostType *ty;\n" ++
+    "  if (elem == 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  raw = " ++ cellAlloc ++
+      "((unsigned)sizeof(struct slake_HostTerm_HostType));\n" ++
+    "  if (raw == 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  ty = (struct slake_HostTerm_HostType *)raw;\n" ++
+    "  ty->tag = SLAKE_HOSTTERM_HOSTTYPE_OPTION;\n" ++
+    "  ty->elem = elem;\n" ++
+    "  ty->named = 0;\n" ++
+    "  ty->dom = 0;\n" ++
+    "  ty->cod = 0;\n" ++
+    "  return ty;\n" ++
+    "}\n\n" ++
+    "static int slake_HostKernel_bindPat(" ++
+      "const struct slake_HostKernel_EnvEntry *env, " ++
+      "const struct slake_HostTerm_HostType *sty, " ++
+      "const struct slake_HostTerm_Pat *p, " ++
+      "const struct slake_HostKernel_EnvEntry **out)\n" ++
+    "{\n" ++
+    "  const struct slake_HostTerm_HostType *cty;\n" ++
+    "  struct slake_HostKernel_EnvEntry *e;\n" ++
+    "  if (p == 0 || out == 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  if (p->tag == SLAKE_HOSTTERM_PAT_WILD) {\n" ++
+    "    *out = env;\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (p->tag == SLAKE_HOSTTERM_PAT_LITNAT) {\n" ++
+    "    if (slake_HostTerm_hostTypeEq(sty, &slake_HostTerm_type_nat) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    *out = env;\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (p->tag == SLAKE_HOSTTERM_PAT_VAR) {\n" ++
+    "    e = slake_HostKernel_consEnv(p->name, sty, env);\n" ++
+    "    if (e == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    *out = e;\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (p->tag == SLAKE_HOSTTERM_PAT_CTOR0) {\n" ++
+    "    if (slake_HostKernel_lookupEnv(env, p->name, &cty) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    if (slake_HostTerm_hostTypeEq(cty, sty) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    *out = env;\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (p->tag == SLAKE_HOSTTERM_PAT_SOMEVAR) {\n" ++
+    "    if (sty == 0 || sty->tag != SLAKE_HOSTTERM_HOSTTYPE_OPTION) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    e = slake_HostKernel_consEnv(p->name, sty->elem, env);\n" ++
+    "    if (e == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    *out = e;\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  return 0;\n" ++
+    "}\n\n" ++
+    "static int slake_HostKernel_checkStructFields(" ++
+      "unsigned fuel, " ++
+      "const struct slake_HostKernel_EnvEntry *env, " ++
+      "const struct slake_HostKernel_DefEntry *defs, " ++
+      "const struct slake_HostKernel_StructEntry *ss, " ++
+      "const struct slake_HostKernel_StructField *decl, " ++
+      "const struct slake_HostTerm_Field *fs)\n" ++
+    "{\n" ++
+    "  unsigned m;\n" ++
+    "  const struct slake_HostTerm_HostType *fty;\n" ++
+    "  const struct slake_HostTerm_HostType *got;\n" ++
+    "  if (fs == 0) {\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (fuel == 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  m = fuel - 1u;\n" ++
+    "  if (slake_HostKernel_lookupField(decl, fs->name, &fty) == 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  if (slake_HostKernel_inferTermN(m, env, defs, ss, fty, fs->tm, &got) == 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  if (slake_HostTerm_hostTypeEq(got, fty) == 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  return slake_HostKernel_checkStructFields(m, env, defs, ss, decl, fs->next);\n" ++
+    "}\n\n" ++
+    "static int slake_HostKernel_inferArms(" ++
+      "unsigned fuel, " ++
+      "const struct slake_HostKernel_EnvEntry *env, " ++
+      "const struct slake_HostKernel_DefEntry *defs, " ++
+      "const struct slake_HostKernel_StructEntry *ss, " ++
+      "const struct slake_HostTerm_HostType *expected, " ++
+      "const struct slake_HostTerm_HostType *sty, " ++
+      "const struct slake_HostTerm_Arm *arms, " ++
+      "const struct slake_HostTerm_HostType **out)\n" ++
+    "{\n" ++
+    "  unsigned m;\n" ++
+    "  const struct slake_HostKernel_EnvEntry *env2;\n" ++
+    "  const struct slake_HostTerm_HostType *bty;\n" ++
+    "  const struct slake_HostTerm_HostType *rty;\n" ++
+    "  if (fuel == 0 || arms == 0 || out == 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  m = fuel - 1u;\n" ++
+    "  if (slake_HostKernel_bindPat(env, sty, &arms->pat, &env2) == 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  if (slake_HostKernel_inferTermN(m, env2, defs, ss, expected, " ++
+      "arms->body, &bty) == 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  if (arms->next == 0) {\n" ++
+    "    *out = bty;\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (slake_HostKernel_inferArms(m, env, defs, ss, expected, sty, " ++
+      "arms->next, &rty) == 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  if (slake_HostTerm_hostTypeEq(bty, rty) == 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  *out = bty;\n" ++
+    "  return 1;\n" ++
+    "}\n\n" ++
+    "int slake_HostKernel_inferTermN(unsigned fuel, " ++
+      "const struct slake_HostKernel_EnvEntry *env, " ++
+      "const struct slake_HostKernel_DefEntry *defs, " ++
+      "const struct slake_HostKernel_StructEntry *ss, " ++
+      "const struct slake_HostTerm_HostType *expected, " ++
+      "const struct slake_HostTerm_Term *t, " ++
+      "const struct slake_HostTerm_HostType **out)\n" ++
+    "{\n" ++
+    "  unsigned next;\n" ++
+    "  unsigned nfs;\n" ++
+    "  unsigned ndecl;\n" ++
+    "  const struct slake_HostTerm_HostType *got;\n" ++
+    "  const struct slake_HostTerm_HostType *fty;\n" ++
+    "  const struct slake_HostTerm_HostType *aty;\n" ++
+    "  const struct slake_HostTerm_HostType *bty;\n" ++
+    "  const struct slake_HostTerm_HostType *cty;\n" ++
+    "  const struct slake_HostTerm_HostType *innerExp;\n" ++
+    "  const struct slake_HostKernel_StructEntry *decl;\n" ++
+    "  if (fuel == 0 || t == 0 || out == 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  next = fuel - 1u;\n" ++
+    "  *out = 0;\n" ++
+    "  if (t->tag == SLAKE_HOSTTERM_TERM_LITNAT) {\n" ++
+    "    *out = &slake_HostTerm_type_nat;\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (t->tag == SLAKE_HOSTTERM_TERM_LITSTRING) {\n" ++
+    "    *out = &slake_HostTerm_type_string;\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (t->tag == SLAKE_HOSTTERM_TERM_LITBOOL) {\n" ++
+    "    *out = &slake_HostTerm_type_bool;\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (t->tag == SLAKE_HOSTTERM_TERM_NONE) {\n" ++
+    "    if (expected != 0 && expected->tag == SLAKE_HOSTTERM_HOSTTYPE_OPTION) {\n" ++
+    "      *out = expected;\n" ++
+    "      return 1;\n" ++
+    "    }\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  if (t->tag == SLAKE_HOSTTERM_TERM_SOME) {\n" ++
+    "    innerExp = 0;\n" ++
+    "    if (expected != 0 && expected->tag == SLAKE_HOSTTERM_HOSTTYPE_OPTION) {\n" ++
+    "      innerExp = expected->elem;\n" ++
+    "    }\n" ++
+    "    if (slake_HostKernel_inferTermN(next, env, defs, ss, innerExp, " ++
+      "t->inner, &got) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    *out = slake_HostKernel_mkOption(got);\n" ++
+    "    if (*out == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (t->tag == SLAKE_HOSTTERM_TERM_VAR) {\n" ++
+    "    return slake_HostKernel_lookupEnv(env, t->name, out);\n" ++
+    "  }\n" ++
+    "  if (t->tag == SLAKE_HOSTTERM_TERM_CONST) {\n" ++
+    "    return slake_HostKernel_lookupEnv(env, t->name, out);\n" ++
+    "  }\n" ++
+    "  if (t->tag == SLAKE_HOSTTERM_TERM_APP) {\n" ++
+    "    if (slake_HostKernel_inferTermN(next, env, defs, ss, 0, t->fn, " ++
+      "&fty) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    if (fty == 0 || fty->tag != SLAKE_HOSTTERM_HOSTTYPE_ARROW) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    if (slake_HostKernel_inferTermN(next, env, defs, ss, fty->dom, " ++
+      "t->arg, &aty) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    if (slake_HostTerm_hostTypeEq(aty, fty->dom) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    *out = fty->cod;\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (t->tag == SLAKE_HOSTTERM_TERM_MATCH) {\n" ++
+    "    if (slake_HostKernel_inferTermN(next, env, defs, ss, 0, t->inner, " ++
+      "&got) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    return slake_HostKernel_inferArms(next, env, defs, ss, expected, " ++
+      "got, t->arms, out);\n" ++
+    "  }\n" ++
+    "  if (t->tag == SLAKE_HOSTTERM_TERM_ITE) {\n" ++
+    "    if (slake_HostKernel_inferTermN(next, env, defs, ss, " ++
+      "&slake_HostTerm_type_bool, t->c, &cty) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    if (slake_HostTerm_hostTypeEq(cty, &slake_HostTerm_type_bool) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    if (slake_HostKernel_inferTermN(next, env, defs, ss, expected, " ++
+      "t->t, &aty) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    if (slake_HostKernel_inferTermN(next, env, defs, ss, expected, " ++
+      "t->e, &bty) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    if (slake_HostTerm_hostTypeEq(aty, bty) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    *out = aty;\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (t->tag == SLAKE_HOSTTERM_TERM_DECIDEEQ) {\n" ++
+    "    if (slake_HostKernel_inferTermN(next, env, defs, ss, 0, t->lhs, " ++
+      "&aty) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    if (slake_HostKernel_inferTermN(next, env, defs, ss, aty, t->rhs, " ++
+      "&bty) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    if (slake_HostTerm_hostTypeEq(aty, bty) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    *out = &slake_HostTerm_type_bool;\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (t->tag == SLAKE_HOSTTERM_TERM_PROJ) {\n" ++
+    "    if (slake_HostKernel_inferTermN(next, env, defs, ss, 0, t->inner, " ++
+      "&got) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    if (got != 0 && got->tag == SLAKE_HOSTTERM_HOSTTYPE_NAMED) {\n" ++
+    "      if (slake_host_streq(got->named, \"List\")) {\n" ++
+    "        if (slake_host_streq(t->field, \"length\")) {\n" ++
+    "          *out = &slake_HostTerm_type_nat;\n" ++
+    "          return 1;\n" ++
+    "        }\n" ++
+    "        if (slake_host_streq(t->field, \"isEmpty\")) {\n" ++
+    "          *out = &slake_HostTerm_type_bool;\n" ++
+    "          return 1;\n" ++
+    "        }\n" ++
+    "      }\n" ++
+    "      if (slake_HostKernel_lookupStruct(ss, got->named, t->field, " ++
+      "&fty) != 0) {\n" ++
+    "        *out = fty;\n" ++
+    "        return 1;\n" ++
+    "      }\n" ++
+    "      if (slake_HostKernel_lookupEnv(env, t->field, &fty) == 0) {\n" ++
+    "        return 0;\n" ++
+    "      }\n" ++
+    "      if (fty == 0 || fty->tag != SLAKE_HOSTTERM_HOSTTYPE_ARROW) {\n" ++
+    "        return 0;\n" ++
+    "      }\n" ++
+    "      if (slake_HostTerm_hostTypeEq(fty->dom, got) == 0) {\n" ++
+    "        return 0;\n" ++
+    "      }\n" ++
+    "      *out = fty->cod;\n" ++
+    "      return 1;\n" ++
+    "    }\n" ++
+    "    if (got != 0 && got->tag == SLAKE_HOSTTERM_HOSTTYPE_STRING) {\n" ++
+    "      if (slake_host_streq(t->field, \"isEmpty\")) {\n" ++
+    "        *out = &slake_HostTerm_type_bool;\n" ++
+    "        return 1;\n" ++
+    "      }\n" ++
+    "      if (slake_HostKernel_lookupEnv(env, t->field, &fty) == 0) {\n" ++
+    "        return 0;\n" ++
+    "      }\n" ++
+    "      if (fty == 0 || fty->tag != SLAKE_HOSTTERM_HOSTTYPE_ARROW) {\n" ++
+    "        return 0;\n" ++
+    "      }\n" ++
+    "      if (slake_HostTerm_hostTypeEq(fty->dom, got) == 0) {\n" ++
+    "        return 0;\n" ++
+    "      }\n" ++
+    "      *out = fty->cod;\n" ++
+    "      return 1;\n" ++
+    "    }\n" ++
+    "    if (slake_HostKernel_lookupEnv(env, t->field, &fty) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    if (fty == 0 || fty->tag != SLAKE_HOSTTERM_HOSTTYPE_ARROW) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    if (slake_HostTerm_hostTypeEq(fty->dom, got) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    *out = fty->cod;\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  if (t->tag == SLAKE_HOSTTERM_TERM_STRUCTLIT) {\n" ++
+    "    if (expected == 0 || expected->tag != SLAKE_HOSTTERM_HOSTTYPE_NAMED) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    decl = slake_HostKernel_lookupStructDecl(ss, expected->named);\n" ++
+    "    if (decl == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    nfs = slake_HostKernel_countTermFields(t->fields);\n" ++
+    "    ndecl = slake_HostKernel_countStructFields(decl->fields);\n" ++
+    "    if (nfs != ndecl) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    if (slake_HostKernel_checkStructFields(next, env, defs, ss, " ++
+      "decl->fields, t->fields) == 0) {\n" ++
+    "      return 0;\n" ++
+    "    }\n" ++
+    "    *out = expected;\n" ++
+    "    return 1;\n" ++
+    "  }\n" ++
+    "  return 0;\n" ++
+    "}\n\n" ++
+    "int slake_HostKernel_checkTermN(unsigned fuel, " ++
+      "const struct slake_HostKernel_EnvEntry *env, " ++
+      "const struct slake_HostKernel_DefEntry *defs, " ++
+      "const struct slake_HostKernel_StructEntry *ss, " ++
+      "const struct slake_HostTerm_HostType *ty, " ++
+      "const struct slake_HostTerm_Term *t)\n" ++
+    "{\n" ++
+    "  const struct slake_HostTerm_HostType *got;\n" ++
+    "  if (ty == 0 || t == 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  if (slake_HostKernel_inferTermN(fuel, env, defs, ss, ty, t, &got) == 0) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
+    "  return slake_HostTerm_hostTypeEq(got, ty);\n" ++
+    "}\n\n" ++
     "int slake_HostKernel_checkCmdN(unsigned fuel, " ++
       "struct slake_HostKernel_EnvState st, " ++
       "const struct slake_HostTerm_Cmd *c, " ++
       "struct slake_HostKernel_EnvState *out)\n" ++
     "{\n" ++
     "  struct slake_HostKernel_EnvEntry *env;\n" ++
+    "  const struct slake_HostKernel_EnvEntry *envB;\n" ++
     "  struct slake_HostKernel_DefEntry *defs;\n" ++
     "  struct slake_HostKernel_StructEntry *ss;\n" ++
     "  struct slake_HostKernel_StructField *fs;\n" ++
@@ -1175,12 +1871,15 @@ def renderHostKernelSource (cellAlloc : String) : String :=
     "  const struct slake_HostTerm_Binder *b;\n" ++
     "  const char *binder;\n" ++
     "  unsigned char *raw;\n" ++
-    "  if (fuel == 0 || c == 0 || out == 0) {\n" ++
+    "  if (c == 0 || out == 0) {\n" ++
     "    return 0;\n" ++
     "  }\n" ++
     "  *out = st;\n" ++
     "  if (c->tag == SLAKE_HOSTTERM_CMD_IMPORTMODULE) {\n" ++
     "    return slake_HostTerm_nameOk(c->name);\n" ++
+    "  }\n" ++
+    "  if (fuel == 0) {\n" ++
+    "    return 0;\n" ++
     "  }\n" ++
     "  if (c->tag == SLAKE_HOSTTERM_CMD_NAMESPACE) {\n" ++
     "    return slake_HostTerm_nameOk(c->name);\n" ++
@@ -1223,7 +1922,8 @@ def renderHostKernelSource (cellAlloc : String) : String :=
     "    if (slake_HostTerm_hostTypeOk(c->ty) == 0) {\n" ++
     "      return 0;\n" ++
     "    }\n" ++
-    "    if (slake_HostTerm_termOkN(fuel, c->body) == 0) {\n" ++
+    "    if (slake_HostKernel_checkTermN(fuel, st.env, st.defs, st.ss, " ++
+      "c->ty, c->body) == 0) {\n" ++
     "      return 0;\n" ++
     "    }\n" ++
     "    env = slake_HostKernel_consEnv(c->name, c->ty, st.env);\n" ++
@@ -1245,7 +1945,8 @@ def renderHostKernelSource (cellAlloc : String) : String :=
     "    if (slake_HostTerm_hostTypeOk(c->ty) == 0) {\n" ++
     "      return 0;\n" ++
     "    }\n" ++
-    "    return slake_HostTerm_termOkN(fuel, c->tm);\n" ++
+    "    return slake_HostKernel_checkTermN(fuel, st.env, st.defs, st.ss, " ++
+      "c->ty, c->tm);\n" ++
     "  }\n" ++
     "  if (c->tag == SLAKE_HOSTTERM_CMD_STRUCTURE) {\n" ++
     "    if (c->fields == 0) {\n" ++
@@ -1280,7 +1981,18 @@ def renderHostKernelSource (cellAlloc : String) : String :=
     "    if (slake_HostTerm_hostTypeOk(c->ret) == 0) {\n" ++
     "      return 0;\n" ++
     "    }\n" ++
-    "    if (slake_HostTerm_termOkN(fuel, c->body) == 0) {\n" ++
+    "    envB = st.env;\n" ++
+    "    b = c->binders;\n" ++
+    "    while (b != 0) {\n" ++
+    "      env = slake_HostKernel_consEnv(b->name, b->ty, envB);\n" ++
+    "      if (env == 0) {\n" ++
+    "        return 0;\n" ++
+    "      }\n" ++
+    "      envB = env;\n" ++
+    "      b = b->next;\n" ++
+    "    }\n" ++
+    "    if (slake_HostKernel_checkTermN(fuel, envB, st.defs, st.ss, " ++
+      "c->ret, c->body) == 0) {\n" ++
     "      return 0;\n" ++
     "    }\n" ++
     "    b = c->binders;\n" ++
@@ -1317,6 +2029,9 @@ def renderHostKernelSource (cellAlloc : String) : String :=
     "  if (a.rest != b.rest) {\n" ++
     "    return 0;\n" ++
     "  }\n" ++
+    "  if (a.fuel != b.fuel) {\n" ++
+    "    return 0;\n" ++
+    "  }\n" ++
     "  return a.fault == b.fault;\n" ++
     "}\n\n" ++
     "struct slake_HostKernel_Config slake_HostKernel_stepFn(" ++
@@ -1324,7 +2039,9 @@ def renderHostKernelSource (cellAlloc : String) : String :=
     "{\n" ++
     "  struct slake_HostKernel_Config after;\n" ++
     "  struct slake_HostKernel_EnvState st2;\n" ++
+    "  unsigned remaining;\n" ++
     "  after = before;\n" ++
+    "  remaining = before.fuel;\n" ++
     "  if (before.tag == SLAKE_HOSTKERNEL_CONFIG_FAULT) {\n" ++
     "    return before;\n" ++
     "  }\n" ++
@@ -1335,26 +2052,56 @@ def renderHostKernelSource (cellAlloc : String) : String :=
     "    after.tag = SLAKE_HOSTKERNEL_CONFIG_DONE;\n" ++
     "    after.rest = 0;\n" ++
     "    after.fault = 0;\n" ++
+    "    after.fuel = remaining;\n" ++
     "    return after;\n" ++
     "  }\n" ++
-    "  if (slake_HostKernel_checkCmdN(slake_HostKernel_kernelFuel(), " ++
+    "  if (slake_HostKernel_checkCmdN(remaining, " ++
       "before.st, before.rest, &st2) == 0) {\n" ++
     "    after.tag = SLAKE_HOSTKERNEL_CONFIG_FAULT;\n" ++
     "    after.fault = SLAKE_HOSTKERNEL_FAULT_ILLEGAL;\n" ++
     "    after.rest = 0;\n" ++
+    "    after.fuel = remaining;\n" ++
+    "    return after;\n" ++
+    "  }\n" ++
+    "  if (remaining == 0) {\n" ++
+    "    after.tag = SLAKE_HOSTKERNEL_CONFIG_FAULT;\n" ++
+    "    after.fault = SLAKE_HOSTKERNEL_FAULT_ILLEGAL;\n" ++
+    "    after.rest = 0;\n" ++
+    "    after.fuel = remaining;\n" ++
     "    return after;\n" ++
     "  }\n" ++
     "  if (slake_HostKernel_evalInStep(st2.defs, before.rest) == 0) {\n" ++
     "    after.tag = SLAKE_HOSTKERNEL_CONFIG_FAULT;\n" ++
     "    after.fault = SLAKE_HOSTKERNEL_FAULT_ILLEGAL;\n" ++
     "    after.rest = 0;\n" ++
+    "    after.fuel = remaining;\n" ++
     "    return after;\n" ++
     "  }\n" ++
     "  after.tag = SLAKE_HOSTKERNEL_CONFIG_GO;\n" ++
     "  after.st = st2;\n" ++
     "  after.rest = before.rest->next;\n" ++
     "  after.fault = 0;\n" ++
+    "  after.fuel = remaining - 1u;\n" ++
     "  return after;\n" ++
+    "}\n\n" ++
+    "struct slake_HostKernel_Config slake_HostKernel_execGo(" ++
+      "unsigned remaining, struct slake_HostKernel_EnvState st, " ++
+      "const struct slake_HostTerm_Cmd *cmds)\n" ++
+    "{\n" ++
+    "  struct slake_HostKernel_Config before;\n" ++
+    "  before.tag = SLAKE_HOSTKERNEL_CONFIG_GO;\n" ++
+    "  before.st = st;\n" ++
+    "  before.rest = cmds;\n" ++
+    "  before.fault = 0;\n" ++
+    "  before.fuel = remaining;\n" ++
+    "  if (cmds == 0) {\n" ++
+    "    before.tag = SLAKE_HOSTKERNEL_CONFIG_DONE;\n" ++
+    "    return before;\n" ++
+    "  }\n" ++
+    "  while (before.tag == SLAKE_HOSTKERNEL_CONFIG_GO && before.rest != 0) {\n" ++
+    "    before = slake_HostKernel_stepFn(before);\n" ++
+    "  }\n" ++
+    "  return before;\n" ++
     "}\n\n" ++
     "int slake_HostKernel_Step(struct slake_HostKernel_Config before, " ++
       "struct slake_HostKernel_Config after)\n" ++
@@ -1479,7 +2226,8 @@ def renderFromLeanHeader (cellAlloc cellFree pairAlloc pairFreeL pairFreeR : Str
     "/* SLAKE_EMIT_FREESTANDING_C_V0. UNIT_SURFACE. RUNTIME-FS. no product GC. */\n" ++
     "/* not Lean managed runtime. product residual free. not PROVABLY. */\n" ++
     "/* Spec 0002 Clause 4.1 item 3. Clause 4.2 items 2, 4, 5. Clause 3.21 Step. */\n" ++
-    "/* HostTerm IR. HostKernel EnvState / stepFn / Step. Not a template stamp. */\n" ++
+    "/* Clause 3.4-3.6. Clause 4.1 items 1-3. QuantElab 0/1/omega. */\n" ++
+    "/* HostTerm IR. HostKernel EnvState / stepFn remaining fuel / Step. Not a template stamp. */\n" ++
     "#ifndef SLAKE_FREESTANDING_H\n" ++
     "#define SLAKE_FREESTANDING_H\n\n" ++
     "#ifdef __cplusplus\n" ++
@@ -1498,6 +2246,8 @@ def renderFromLeanHeader (cellAlloc cellFree pairAlloc pairFreeL pairFreeR : Str
     renderBoolProtos defs.bools ++
     "\n" ++
     renderHostKernelHeader ++
+    "\n" ++
+    SystemsLean.QuantElab.renderHeader ++
     "\n#ifdef __cplusplus\n" ++
     "}\n" ++
     "#endif\n\n" ++
@@ -1510,16 +2260,19 @@ def renderFromLean (leanPath : String) (defs : ClosedLeanDefs)
     "/* SLAKE_EMIT_FREESTANDING_C_V0. UNIT_SURFACE. RUNTIME-FS. no product GC. */\n" ++
     "/* not Lean managed runtime. product residual free. not PROVABLY. */\n" ++
     "/* Spec 0002 Clause 4.1 item 3. Clause 4.2 items 2, 4, 5. Clause 3.21 Step. */\n" ++
-    "/* HostTerm IR. HostKernel EnvState / stepFn / Step. Not a template stamp. */\n" ++
+    "/* Clause 3.4-3.6. Clause 4.1 items 1-3. QuantElab 0/1/omega. */\n" ++
+    "/* HostTerm IR. HostKernel EnvState / stepFn remaining fuel / Step. Not a template stamp. */\n" ++
     "/* source: " ++ leanPath ++ " */\n" ++
     "/* HostKernel source: src/systems/SystemsLean/HostKernel.lean */\n" ++
     "/* HostTerm source: src/systems/SystemsLean/HostTerm.lean */\n" ++
+    "/* QuantElab source: src/systems/SystemsLean/QuantElab.lean */\n" ++
     "#include \"slake_freestanding.h\"\n\n" ++
     renderBumpRuntime cellAlloc cellFree ++
     renderPairRuntime pairAlloc cellAlloc pairFreeL pairFreeR ++
     renderNatFns defs.nats ++
     renderBoolFns defs.bools ++
-    renderHostKernelSource cellAlloc
+    renderHostKernelSource cellAlloc ++
+    SystemsLean.QuantElab.renderSource cellAlloc cellFree
 
 /-- Same list as nix/systems-emit-wire/residual-free-measure.nix
     forbiddenManagedResidual. Case-sensitive exact substrings. Bare "GC" is
@@ -1596,6 +2349,9 @@ def requireCIdent (label : String) (opt : Option String) (fallback : String)
     Optional extraOut is a third copy of the C bytes only. -/
 def emitFromLean (root leanPath : System.FilePath)
     (extraOut : Option System.FilePath) : IO Unit := do
+  unless SystemsLean.QuantElab.hostReady do
+    red "QuantElab 0/1/omega host judgment failed"
+    throw (IO.userError s!"{fromLeanStageId}: QuantElab host")
   requireFile leanPath "Lean source for from-lean producer"
   let kernelPath := hostKernelLeanPath root
   let termPath := hostTermLeanPath root
@@ -1633,6 +2389,11 @@ def emitFromLean (root leanPath : System.FilePath)
       pairFreeL pairFreeR
   requireHostKernelAotDest header
   requireHostKernelAotDest c
+  requireRemainingFuelDest header
+  requireRemainingFuelDest c
+  requireQuantElabDest header
+  requireQuantElabDest c
+  requireQuantElabOmegaDest c
   writeSameBytesToBothDests root "slake_freestanding.h" header
   writeSameBytesToBothDests root "slake_freestanding.c" c
   match extraOut with
@@ -1647,6 +2408,10 @@ def emitFromLean (root leanPath : System.FilePath)
       red s!"{p} bytes differ from producer"
       throw (IO.userError s!"{fromLeanStageId}: extra dest")
     requireResidualFree s!"written {p}" extraWritten
+    requireHostKernelAotDest extraWritten
+    requireRemainingFuelDest extraWritten
+    requireQuantElabDest extraWritten
+    requireQuantElabOmegaDest extraWritten
   | none => pure ()
   let written <- IO.FS.readFile (emitDestDir root / "slake_freestanding.c")
   let cellRc := shippedFreeReturn written cellFree "*cell == 0"
@@ -1657,6 +2422,9 @@ def emitFromLean (root leanPath : System.FilePath)
     red s!"  left={optIntText leftRc} right={optIntText rightRc}"
     throw (IO.userError s!"{fromLeanStageId}: second free")
   requireHostKernelAotDest written
+  requireRemainingFuelDest written
+  requireQuantElabDest written
+  requireQuantElabOmegaDest written
   let emitC := emitDestDir root / "slake_freestanding.c"
   let emitH := emitDestDir root / "slake_freestanding.h"
   let relC := releaseDestDir root / "slake_freestanding.c"
@@ -1668,6 +2436,12 @@ def emitFromLean (root leanPath : System.FilePath)
   IO.println s!"  wrote: {relC}"
   IO.println s!"  closed nats={defs.nats.length} bools={defs.bools.length}"
   IO.println "  residual scan: residualForbidden (residual-free-measure.nix)"
+  IO.println s!"  QuantElab {SystemsLean.QuantElab.stageId}: 0/1/omega allocate/free"
+  IO.println "  omega terms: once, twice, unused, mixed_all; owner omega Reject"
+  IO.println "  slake_qtt_walk_heap_owner: nested HeapOwnerTerm; owner omega 11"
+  IO.println "  slake_qtt_heap_leaf: owner omega Reject, not a four-case table"
+  IO.println "  slake_qtt_elab_alloc: hostElabAlloc leaf, not a CELL wrap"
+  IO.println "  dest stepFn remaining fuel, not kernelFuel() on every command"
   IO.println "  product residual free; HostTerm IR; HostKernel Step; not PROVABLY; no product GC"
 
 structure EmitCli where
